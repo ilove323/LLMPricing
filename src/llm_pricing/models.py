@@ -35,6 +35,24 @@ PRICE_COLUMNS = [
     "is_history",
 ]
 
+COMMON_PRICE_COLUMNS = [
+    "vendor_name",
+    "channel_name",
+    "model_name",
+    "model_type",
+    "bill_type",
+    "bill_condition",
+    "traffic_type",
+]
+
+COMMON_TRAILING_COLUMNS = [
+    "currency",
+    "website_url",
+    "effective_date",
+    "update_time",
+    "is_history",
+]
+
 PRICE_VALUE_FIELDS = [
     "input_token_price",
     "output_token_price",
@@ -63,6 +81,25 @@ BILL_TYPE_ORDER = [
 ]
 
 BILL_TYPES = set(BILL_TYPE_ORDER)
+
+BILL_TYPE_PRICE_FIELDS = {
+    "按输入输出tokens(百万)": [
+        "input_token_price",
+        "output_token_price",
+        "thought_token_price",
+        "cache_read_price",
+        "cache_creation_price",
+        "cache_creation_5m_price",
+        "cache_creation_1h_price",
+        "input_audio_price",
+    ],
+    "按视频生成时长(秒)": ["video_duration_price"],
+    "按视频生成条数(条)": ["video_count_price"],
+    "按图片生成数量(张)": ["image_gen_price"],
+    "按输入字符长度(万)": ["char_input_price"],
+    "按音频生成时长(分钟)": ["audio_duration_price"],
+    "按生成消耗积分(个)": ["credits_unit_price"],
+}
 
 PRICE_IDENTITY_FIELDS = [
     "vendor_name",

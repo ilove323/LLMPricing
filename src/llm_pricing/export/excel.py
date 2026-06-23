@@ -11,11 +11,19 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from llm_pricing.models import (
     BILL_TYPE_ORDER,
+    BILL_TYPE_PRICE_FIELDS,
+    COMMON_PRICE_COLUMNS,
+    COMMON_TRAILING_COLUMNS,
     PRICE_COLUMNS,
     PRICE_IDENTITY_FIELDS,
     PRICE_VALUE_FIELDS,
     PriceRecord,
 )
+
+
+def columns_for_bill_type(bill_type: str) -> list[str]:
+    price_fields = BILL_TYPE_PRICE_FIELDS[bill_type]
+    return [*COMMON_PRICE_COLUMNS, *price_fields, *COMMON_TRAILING_COLUMNS]
 
 
 def sort_records_for_excel(records: list[PriceRecord]) -> list[PriceRecord]:
@@ -69,7 +77,8 @@ def load_excel_records(path: Path) -> list[PriceRecord]:
             sheet.cell(row=1, column=column).value
             for column in range(1, sheet.max_column + 1)
         ]
-        if not set(PRICE_COLUMNS).issubset(set(headers)):
+        required_columns = set(COMMON_PRICE_COLUMNS + COMMON_TRAILING_COLUMNS)
+        if not required_columns.issubset(set(headers)):
             continue
         previous_values: dict[str, object] = {}
         for row_index in range(2, sheet.max_row + 1):
@@ -101,10 +110,11 @@ def export_excel(records: list[PriceRecord], output_path: Path) -> Path:
     for bill_type in BILL_TYPE_ORDER:
         sheet = workbook.create_sheet(title=bill_type)
         bill_records = sort_records_for_excel(grouped.get(bill_type, []))
-        _write_header(sheet)
-        _write_rows(sheet, bill_records)
+        columns = columns_for_bill_type(bill_type)
+        _write_header(sheet, columns)
+        _write_rows(sheet, bill_records, columns)
         _merge_grouped_cells(sheet, bill_records)
-        _apply_sheet_style(sheet)
+        _apply_sheet_style(sheet, columns)
     workbook.save(output_path)
     return output_path
 
@@ -152,18 +162,18 @@ def _write_summary(sheet: Worksheet, records: list[PriceRecord]) -> None:
         sheet.column_dimensions[letter].width = 14
 
 
-def _write_header(sheet: Worksheet) -> None:
-    for column_index, column_name in enumerate(PRICE_COLUMNS, start=1):
+def _write_header(sheet: Worksheet, columns: list[str]) -> None:
+    for column_index, column_name in enumerate(columns, start=1):
         cell = sheet.cell(row=1, column=column_index, value=column_name)
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="D9EAF7")
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
 
-def _write_rows(sheet: Worksheet, records: list[PriceRecord]) -> None:
+def _write_rows(sheet: Worksheet, records: list[PriceRecord], columns: list[str]) -> None:
     for row_index, record in enumerate(records, start=2):
         row = record.to_excel_row()
-        for column_index, column_name in enumerate(PRICE_COLUMNS, start=1):
+        for column_index, column_name in enumerate(columns, start=1):
             value = row[column_name]
             cell = sheet.cell(row=row_index, column=column_index, value=value)
             cell.alignment = Alignment(vertical="center", wrap_text=column_name == "website_url")
@@ -217,10 +227,10 @@ def _merge_if_needed(sheet: Worksheet, start_row: int, end_row: int, column_inde
     )
 
 
-def _apply_sheet_style(sheet: Worksheet) -> None:
+def _apply_sheet_style(sheet: Worksheet, columns: list[str]) -> None:
     sheet.freeze_panes = "A2"
-    sheet.auto_filter.ref = f"A1:{get_column_letter(len(PRICE_COLUMNS))}{sheet.max_row}"
-    for column_index, column_name in enumerate(PRICE_COLUMNS, start=1):
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{sheet.max_row}"
+    for column_index, column_name in enumerate(columns, start=1):
         letter = get_column_letter(column_index)
         if column_name == "website_url":
             sheet.column_dimensions[letter].width = 48

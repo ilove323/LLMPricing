@@ -1,8 +1,10 @@
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.utils import get_column_letter
 
 from llm_pricing.export.excel import (
+    columns_for_bill_type,
     export_excel,
     load_excel_records,
     merge_history_records,
@@ -73,12 +75,17 @@ def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -
     assert "summary" in workbook.sheetnames
     assert "按输入输出tokens(百万)" in workbook.sheetnames
     sheet = workbook["按输入输出tokens(百万)"]
-    header = [sheet.cell(row=1, column=index).value for index in range(1, len(PRICE_COLUMNS) + 1)]
-    assert header == PRICE_COLUMNS
+    expected_columns = columns_for_bill_type("按输入输出tokens(百万)")
+    header = [
+        sheet.cell(row=1, column=index).value
+        for index in range(1, len(expected_columns) + 1)
+    ]
+    assert header == expected_columns
     assert "A3:A5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
     assert "B4:B5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
     assert sheet.freeze_panes == "A2"
-    assert sheet.auto_filter.ref == f"A1:Z{sheet.max_row}"
+    last_column = get_column_letter(len(expected_columns))
+    assert sheet.auto_filter.ref == f"A1:{last_column}{sheet.max_row}"
 
 
 def test_export_excel_creates_one_sheet_per_bill_type(tmp_path: Path) -> None:
@@ -100,6 +107,26 @@ def test_export_excel_creates_one_sheet_per_bill_type(tmp_path: Path) -> None:
     video_sheet = workbook["按视频生成时长(秒)"]
     assert token_sheet.cell(row=2, column=3).value == "gpt-4.1"
     assert video_sheet.cell(row=2, column=3).value == "sora-2"
+
+
+def test_export_excel_only_writes_needed_price_columns_per_bill_type(tmp_path: Path) -> None:
+    output_path = tmp_path / "pricing.xlsx"
+    records = [
+        make_record("OpenAI", "openai", "gpt-4.1", 2),
+        make_record("OpenAI", "openai", "sora-2", 0.1, bill_type="按视频生成时长(秒)"),
+    ]
+
+    export_excel(records, output_path)
+
+    workbook = load_workbook(output_path)
+    token_headers = [cell.value for cell in workbook["按输入输出tokens(百万)"][1]]
+    video_headers = [cell.value for cell in workbook["按视频生成时长(秒)"][1]]
+    assert "input_token_price" in token_headers
+    assert "output_token_price" in token_headers
+    assert "video_duration_price" not in token_headers
+    assert "video_duration_price" in video_headers
+    assert "input_token_price" not in video_headers
+    assert "output_token_price" not in video_headers
 
 
 def test_merge_history_records_marks_changed_previous_row_as_history() -> None:
