@@ -245,6 +245,14 @@ def _modality_token_record(
     else:
         return current_model, None
     display_name = f"{model_name} {modality}"
+    if modality.lower() == "audio" and "/ minute" in output_price.lower():
+        return model_name, _audio_duration_record(
+            source,
+            context,
+            model_name=display_name,
+            traffic_type=traffic_type,
+            minute_price=parse_price_per_million(output_price),
+        )
     return model_name, _token_record(
         source,
         context,
@@ -255,6 +263,30 @@ def _modality_token_record(
         input_token_price=parse_optional_price(input_price),
         cache_read_price=parse_optional_price(cached_price),
         output_token_price=parse_optional_price(output_price),
+    )
+
+
+def _audio_duration_record(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    traffic_type: str,
+    minute_price: float,
+) -> PriceRecord:
+    return PriceRecord(
+        vendor_name=source.vendor_name,
+        channel_name=source.channel_name,
+        model_name=model_name,
+        model_type="音频",
+        bill_type="按音频生成时长(时)",
+        bill_condition="default",
+        traffic_type=traffic_type,
+        audio_duration_price=minute_price * 60,
+        currency=source.default_currency,
+        website_url=source.website_url,
+        effective_date=context.update_time.strftime("%Y-%m-%d"),
+        update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+        is_history=0,
     )
 
 

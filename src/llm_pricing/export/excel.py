@@ -4,12 +4,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from llm_pricing.models import PRICE_COLUMNS, PRICE_VALUE_FIELDS, PriceRecord
+from llm_pricing.models import (
+    BILL_TYPE_ORDER,
+    PRICE_COLUMNS,
+    PRICE_IDENTITY_FIELDS,
+    PRICE_VALUE_FIELDS,
+    PriceRecord,
+)
 
 
 def sort_records_for_excel(records: list[PriceRecord]) -> list[PriceRecord]:
@@ -26,19 +32,124 @@ def sort_records_for_excel(records: list[PriceRecord]) -> list[PriceRecord]:
     )
 
 
+def merge_history_records(
+    current_records: list[PriceRecord],
+    previous_records: list[PriceRecord],
+) -> list[PriceRecord]:
+    if not previous_records:
+        return [record.model_copy(update={"is_history": 0}) for record in current_records]
+
+    current_by_key = {_identity_key(record): record for record in current_records}
+    previous_by_key = {_identity_key(record): record for record in previous_records}
+    merged: list[PriceRecord] = []
+
+    for key, current in current_by_key.items():
+        previous = previous_by_key.get(key)
+        if previous is not None and _price_signature(previous) != _price_signature(current):
+            merged.append(previous.model_copy(update={"is_history": 1}))
+        merged.append(current.model_copy(update={"is_history": 0}))
+
+    for key, previous in previous_by_key.items():
+        if key not in current_by_key:
+            merged.append(previous.model_copy(update={"is_history": 1}))
+
+    return merged
+
+
+def load_excel_records(path: Path) -> list[PriceRecord]:
+    workbook = load_workbook(path, data_only=True)
+    records: list[PriceRecord] = []
+    for sheet_name in workbook.sheetnames:
+        if sheet_name == "summary":
+            continue
+        sheet = workbook[sheet_name]
+        if sheet.max_row < 2:
+            continue
+        headers = [
+            sheet.cell(row=1, column=column).value
+            for column in range(1, sheet.max_column + 1)
+        ]
+        if not set(PRICE_COLUMNS).issubset(set(headers)):
+            continue
+        previous_values: dict[str, object] = {}
+        for row_index in range(2, sheet.max_row + 1):
+            raw = {
+                str(headers[column - 1]): sheet.cell(row=row_index, column=column).value
+                for column in range(1, sheet.max_column + 1)
+                if headers[column - 1] is not None
+            }
+            if not any(raw.get(column) is not None for column in PRICE_COLUMNS):
+                continue
+            for merged_field in ("vendor_name", "channel_name"):
+                if raw.get(merged_field) is None:
+                    raw[merged_field] = previous_values.get(merged_field)
+                else:
+                    previous_values[merged_field] = raw[merged_field]
+            payload = {column: _blank_to_none(raw.get(column)) for column in PRICE_COLUMNS}
+            records.append(PriceRecord(**payload))
+    return records
+
+
 def export_excel(records: list[PriceRecord], output_path: Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    sorted_records = sort_records_for_excel(records)
-
     workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "pricing"
-    _write_header(sheet)
-    _write_rows(sheet, sorted_records)
-    _merge_grouped_cells(sheet, sorted_records)
-    _apply_sheet_style(sheet)
+    summary_sheet = workbook.active
+    summary_sheet.title = "summary"
+    _write_summary(summary_sheet, records)
+
+    grouped = _group_by_bill_type(records)
+    for bill_type in BILL_TYPE_ORDER:
+        sheet = workbook.create_sheet(title=bill_type)
+        bill_records = sort_records_for_excel(grouped.get(bill_type, []))
+        _write_header(sheet)
+        _write_rows(sheet, bill_records)
+        _merge_grouped_cells(sheet, bill_records)
+        _apply_sheet_style(sheet)
     workbook.save(output_path)
     return output_path
+
+
+def _identity_key(record: PriceRecord) -> tuple[object, ...]:
+    return tuple(getattr(record, field_name) for field_name in PRICE_IDENTITY_FIELDS)
+
+
+def _price_signature(record: PriceRecord) -> tuple[object, ...]:
+    return tuple(getattr(record, field_name) for field_name in PRICE_VALUE_FIELDS)
+
+
+def _blank_to_none(value: object) -> object | None:
+    if value == "":
+        return None
+    return value
+
+
+def _group_by_bill_type(records: list[PriceRecord]) -> dict[str, list[PriceRecord]]:
+    grouped: dict[str, list[PriceRecord]] = {}
+    for record in records:
+        grouped.setdefault(record.bill_type, []).append(record)
+    return grouped
+
+
+def _write_summary(sheet: Worksheet, records: list[PriceRecord]) -> None:
+    headers = ["bill_type", "record_count", "active_count", "history_count"]
+    for column_index, header in enumerate(headers, start=1):
+        cell = sheet.cell(row=1, column=column_index, value=header)
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="D9EAF7")
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    for row_index, bill_type in enumerate(BILL_TYPE_ORDER, start=2):
+        bill_records = [record for record in records if record.bill_type == bill_type]
+        sheet.cell(row=row_index, column=1, value=bill_type)
+        sheet.cell(row=row_index, column=2, value=len(bill_records))
+        active_count = sum(1 for record in bill_records if record.is_history == 0)
+        history_count = sum(1 for record in bill_records if record.is_history == 1)
+        sheet.cell(row=row_index, column=3, value=active_count)
+        sheet.cell(row=row_index, column=4, value=history_count)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = f"A1:D{len(BILL_TYPE_ORDER) + 1}"
+    sheet.column_dimensions["A"].width = 28
+    for letter in ("B", "C", "D"):
+        sheet.column_dimensions[letter].width = 14
 
 
 def _write_header(sheet: Worksheet) -> None:

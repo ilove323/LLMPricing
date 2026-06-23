@@ -52,7 +52,7 @@ PRICE_VALUE_FIELDS = [
     "credits_unit_price",
 ]
 
-BILL_TYPES = {
+BILL_TYPE_ORDER = [
     "按输入输出tokens(百万)",
     "按视频生成时长(秒)",
     "按视频生成条数(条)",
@@ -60,7 +60,20 @@ BILL_TYPES = {
     "按输入字符长度(万)",
     "按音频生成时长(时)",
     "按生成消耗积分(个)",
-}
+]
+
+BILL_TYPES = set(BILL_TYPE_ORDER)
+
+PRICE_IDENTITY_FIELDS = [
+    "vendor_name",
+    "channel_name",
+    "model_name",
+    "model_type",
+    "bill_type",
+    "bill_condition",
+    "traffic_type",
+    "currency",
+]
 
 TRAFFIC_TYPES = {"standard", "priority", "batch", "flex"}
 

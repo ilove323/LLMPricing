@@ -1,8 +1,13 @@
 from pathlib import Path
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
-from llm_pricing.export.excel import export_excel, sort_records_for_excel
+from llm_pricing.export.excel import (
+    export_excel,
+    load_excel_records,
+    merge_history_records,
+    sort_records_for_excel,
+)
 from llm_pricing.models import PRICE_COLUMNS, PriceRecord
 
 
@@ -11,17 +16,19 @@ def make_record(
     channel_name: str,
     model_name: str,
     input_token_price: float,
+    bill_type: str = "按输入输出tokens(百万)",
 ) -> PriceRecord:
     return PriceRecord(
         vendor_name=vendor_name,
         channel_name=channel_name,
         model_name=model_name,
         model_type="多模态",
-        bill_type="按输入输出tokens(百万)",
+        bill_type=bill_type,
         bill_condition="default",
         traffic_type="standard",
-        input_token_price=input_token_price,
-        output_token_price=input_token_price * 4,
+        input_token_price=input_token_price if bill_type == "按输入输出tokens(百万)" else None,
+        output_token_price=input_token_price * 4 if bill_type == "按输入输出tokens(百万)" else None,
+        video_duration_price=input_token_price if bill_type == "按视频生成时长(秒)" else None,
         currency="USD",
         website_url="https://example.com/pricing",
         effective_date="2026-06-23",
@@ -63,10 +70,71 @@ def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -
     export_excel(records, output_path)
 
     workbook = load_workbook(output_path)
-    sheet = workbook["pricing"]
+    assert "summary" in workbook.sheetnames
+    assert "按输入输出tokens(百万)" in workbook.sheetnames
+    sheet = workbook["按输入输出tokens(百万)"]
     header = [sheet.cell(row=1, column=index).value for index in range(1, len(PRICE_COLUMNS) + 1)]
     assert header == PRICE_COLUMNS
     assert "A3:A5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
     assert "B4:B5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
     assert sheet.freeze_panes == "A2"
     assert sheet.auto_filter.ref == f"A1:Z{sheet.max_row}"
+
+
+def test_export_excel_creates_one_sheet_per_bill_type(tmp_path: Path) -> None:
+    output_path = tmp_path / "pricing.xlsx"
+    records = [
+        make_record("OpenAI", "openai", "gpt-4.1", 2),
+        make_record("OpenAI", "openai", "sora-2", 0.1, bill_type="按视频生成时长(秒)"),
+    ]
+
+    export_excel(records, output_path)
+
+    workbook = load_workbook(output_path)
+    assert workbook.sheetnames[:3] == [
+        "summary",
+        "按输入输出tokens(百万)",
+        "按视频生成时长(秒)",
+    ]
+    token_sheet = workbook["按输入输出tokens(百万)"]
+    video_sheet = workbook["按视频生成时长(秒)"]
+    assert token_sheet.cell(row=2, column=3).value == "gpt-4.1"
+    assert video_sheet.cell(row=2, column=3).value == "sora-2"
+
+
+def test_merge_history_records_marks_changed_previous_row_as_history() -> None:
+    previous = [make_record("OpenAI", "openai", "gpt-4.1", 2)]
+    current = [make_record("OpenAI", "openai", "gpt-4.1", 3)]
+
+    merged = merge_history_records(current, previous)
+
+    assert len(merged) == 2
+    history = next(record for record in merged if record.is_history == 1)
+    active = next(record for record in merged if record.is_history == 0)
+    assert history.input_token_price == 2
+    assert active.input_token_price == 3
+
+
+def test_load_excel_records_reads_old_pricing_sheet_and_fills_merged_cells(tmp_path: Path) -> None:
+    old_path = tmp_path / "old.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "pricing"
+    for column_index, column_name in enumerate(PRICE_COLUMNS, start=1):
+        sheet.cell(row=1, column=column_index, value=column_name)
+    first = make_record("OpenAI", "openai", "gpt-4.1", 2).to_excel_row()
+    second = make_record("OpenAI", "openai", "gpt-4.1-mini", 0.4).to_excel_row()
+    for row_index, row in enumerate([first, second], start=2):
+        for column_index, column_name in enumerate(PRICE_COLUMNS, start=1):
+            sheet.cell(row=row_index, column=column_index, value=row[column_name])
+    sheet.merge_cells("A2:A3")
+    sheet.merge_cells("B2:B3")
+    workbook.save(old_path)
+
+    loaded = load_excel_records(old_path)
+
+    assert len(loaded) == 2
+    assert loaded[0].vendor_name == "OpenAI"
+    assert loaded[1].vendor_name == "OpenAI"
+    assert loaded[1].channel_name == "openai"
+    assert loaded[1].model_name == "gpt-4.1-mini"

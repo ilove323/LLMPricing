@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+import re
+
+from bs4 import BeautifulSoup
+from bs4.element import Tag
+
+from llm_pricing.http import fetch_text
+from llm_pricing.models import PRICE_VALUE_FIELDS, ChannelSource, PriceRecord, RunContext
+
+
+class GoogleAistudioCollector:
+    name = "google_aistudio"
+
+    def collect(self, source: ChannelSource, context: RunContext) -> list[PriceRecord]:
+        html = fetch_text(source.website_url, context.timeout_seconds)
+        soup = BeautifulSoup(html, "html.parser")
+        records: list[PriceRecord] = []
+        for table in soup.find_all("table"):
+            if isinstance(table, Tag):
+                records.extend(_parse_table(table, source, context))
+        return [record for record in records if _has_price(record)]
+
+
+def _parse_table(table: Tag, source: ChannelSource, context: RunContext) -> list[PriceRecord]:
+    rows = _rows(table)
+    if len(rows) < 2:
+        return []
+
+    header = [_clean_text(cell).lower() for cell in rows[0]]
+    paid_index = _paid_column_index(header)
+    if paid_index is None:
+        return []
+
+    model_name = _model_heading(table)
+    traffic_type = _traffic_type(table)
+    if "per second" in " ".join(header):
+        return _video_records(rows[1:], paid_index, model_name, source, context, traffic_type)
+    if "per 1m tokens" in " ".join(header) or "per 1m token" in " ".join(header):
+        return _token_records(rows[1:], paid_index, model_name, source, context, traffic_type)
+    if _looks_like_image_table(model_name, rows, paid_index, header):
+        return _image_records(rows[1:], paid_index, model_name, source, context, traffic_type)
+    return []
+
+
+def _rows(table: Tag) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for row in table.find_all("tr"):
+        cells = [_clean_text(cell.get_text(" ", strip=True)) for cell in row.find_all(["td", "th"])]
+        if cells:
+            rows.append(cells)
+    return rows
+
+
+def _clean_text(value: str) -> str:
+    return " ".join(value.replace("\xa0", " ").split())
+
+
+def _paid_column_index(header: list[str]) -> int | None:
+    for index, value in enumerate(header):
+        if "paid tier" in value or value.startswith("paid"):
+            return index
+    return len(header) - 1 if len(header) >= 2 else None
+
+
+def _traffic_type(table: Tag) -> str:
+    for heading in table.find_all_previous(["h2", "h3", "h4"], limit=12):
+        text = _clean_text(heading.get_text(" ", strip=True)).lower()
+        if text in {"standard", "batch", "flex", "priority"}:
+            return text
+    return "standard"
+
+
+def _model_heading(table: Tag) -> str:
+    prefixes = ("Gemini", "Imagen", "Veo", "Lyria", "Gemma")
+    ignored = {"standard", "batch", "flex", "priority", "free", "paid", "enterprise"}
+    for heading in table.find_all_previous(["h1", "h2", "h3", "h4"], limit=24):
+        text = _clean_text(heading.get_text(" ", strip=True))
+        if not text or text.lower() in ignored:
+            continue
+        if text.startswith(prefixes):
+            return text
+    return "Google AI Studio"
+
+
+def _looks_like_image_table(
+    model_name: str,
+    rows: list[list[str]],
+    paid_index: int,
+    header: list[str],
+) -> bool:
+    if "per image" in " ".join(header):
+        return True
+    if "imagen" in model_name.lower():
+        return any("image" in _cell(cells, 0).lower() for cells in rows[1:])
+    return any("per image" in _cell(cells, paid_index).lower() for cells in rows[1:])
+
+
+def _token_records(
+    rows: list[list[str]],
+    paid_index: int,
+    model_name: str,
+    source: ChannelSource,
+    context: RunContext,
+    traffic_type: str,
+) -> list[PriceRecord]:
+    input_prices: list[float] = []
+    output_prices: list[float] = []
+    image_price_rows: list[tuple[str, list[float]]] = []
+    for cells in rows:
+        label = _cell(cells, 0).lower()
+        paid_value = _cell(cells, paid_index)
+        if label.startswith("input price"):
+            input_prices = _prices(paid_value)
+        elif label.startswith("output price"):
+            if "per image" in paid_value.lower():
+                output_prices = _token_output_prices(paid_value)
+                image_price_rows.append((label, _image_prices_from_token_output(paid_value)))
+            else:
+                output_prices = _prices(paid_value)
+
+    if not input_prices and not output_prices and not image_price_rows:
+        return []
+
+    conditions = _conditions(max(len(input_prices), len(output_prices)))
+    records: list[PriceRecord] = []
+    if input_prices or output_prices:
+        for index, condition in enumerate(conditions):
+            records.append(
+                _record(
+                    source,
+                    context,
+                    model_name=model_name,
+                    model_type="多模态",
+                    bill_type="按输入输出tokens(百万)",
+                    bill_condition=condition,
+                    traffic_type=traffic_type,
+                    input_token_price=_price_at(input_prices, index),
+                    output_token_price=_price_at(output_prices, index),
+                )
+            )
+    for label, image_prices in image_price_rows:
+        for index, price in enumerate(image_prices):
+            records.append(
+                _record(
+                    source,
+                    context,
+                    model_name=model_name,
+                    model_type="图像",
+                    bill_type="按图片生成数量(张)",
+                    bill_condition=_image_output_condition(label, index, len(image_prices)),
+                    traffic_type=traffic_type,
+                    image_gen_price=price,
+                )
+            )
+    return records
+
+
+def _image_records(
+    rows: list[list[str]],
+    paid_index: int,
+    model_name: str,
+    source: ChannelSource,
+    context: RunContext,
+    traffic_type: str,
+) -> list[PriceRecord]:
+    records: list[PriceRecord] = []
+    for cells in rows:
+        paid_value = _cell(cells, paid_index)
+        price = _first_price(paid_value)
+        if price is None:
+            continue
+        records.append(
+            _record(
+                source,
+                context,
+                model_name=model_name,
+                model_type="图像",
+                bill_type="按图片生成数量(张)",
+                bill_condition=_condition_from_label(_cell(cells, 0)),
+                traffic_type=traffic_type,
+                image_gen_price=price,
+            )
+        )
+    return records
+
+
+def _video_records(
+    rows: list[list[str]],
+    paid_index: int,
+    model_name: str,
+    source: ChannelSource,
+    context: RunContext,
+    traffic_type: str,
+) -> list[PriceRecord]:
+    records: list[PriceRecord] = []
+    for cells in rows:
+        price = _first_price(_cell(cells, paid_index))
+        if price is None:
+            continue
+        row_model_name = _cell(cells, 0) or model_name
+        records.append(
+            _record(
+                source,
+                context,
+                model_name=row_model_name,
+                model_type="视频",
+                bill_type="按视频生成时长(秒)",
+                bill_condition="default",
+                traffic_type=traffic_type,
+                video_duration_price=price,
+            )
+        )
+    return records
+
+
+def _conditions(count: int) -> list[str]:
+    if count <= 1:
+        return ["default"]
+    return ["prompts<=200k", "prompts>200k"][:count]
+
+
+def _price_at(prices: list[float], index: int) -> float | None:
+    return prices[index] if index < len(prices) else None
+
+
+def _cell(cells: list[str], index: int) -> str:
+    return cells[index] if index < len(cells) else ""
+
+
+def _prices(value: str) -> list[float]:
+    return [
+        float(match)
+        for match in re.findall(r"\$\s*([-+]?\d+(?:\.\d+)?)", value.replace(",", ""))
+    ]
+
+
+def _token_output_prices(value: str) -> list[float]:
+    lower = value.lower()
+    if "(text" not in lower and "text and" not in lower:
+        return []
+    prices = _prices(value)
+    return prices[:1]
+
+
+def _image_prices_from_token_output(value: str) -> list[float]:
+    direct_prices = [
+        float(match)
+        for match in re.findall(
+            r"\$\s*([-+]?\d+(?:\.\d+)?)\s+per\s+[^,$]*image",
+            value.replace(",", ""),
+            flags=re.IGNORECASE,
+        )
+    ]
+    if direct_prices:
+        return direct_prices
+    prices = _prices(value)
+    return prices[-1:] if prices else []
+
+
+def _first_price(value: str) -> float | None:
+    prices = _prices(value)
+    return prices[0] if prices else None
+
+
+def _image_output_condition(label: str, index: int, count: int) -> str:
+    base = _condition_from_label(label)
+    if count <= 1:
+        return base
+    return f"{base}_{index + 1}"
+
+
+def _condition_from_label(label: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
+    return normalized or "default"
+
+
+def _record(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    model_type: str,
+    bill_type: str,
+    bill_condition: str,
+    traffic_type: str,
+    input_token_price: float | None = None,
+    output_token_price: float | None = None,
+    video_duration_price: float | None = None,
+    image_gen_price: float | None = None,
+) -> PriceRecord:
+    return PriceRecord(
+        vendor_name=source.vendor_name,
+        channel_name=source.channel_name,
+        model_name=model_name,
+        model_type=model_type,
+        bill_type=bill_type,
+        bill_condition=bill_condition,
+        traffic_type=traffic_type,
+        input_token_price=input_token_price,
+        output_token_price=output_token_price,
+        video_duration_price=video_duration_price,
+        image_gen_price=image_gen_price,
+        currency=source.default_currency,
+        website_url=source.website_url,
+        effective_date=context.update_time.strftime("%Y-%m-%d"),
+        update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+        is_history=0,
+    )
+
+
+def _has_price(record: PriceRecord) -> bool:
+    return any(getattr(record, field_name) is not None for field_name in PRICE_VALUE_FIELDS)

@@ -18,6 +18,18 @@
   --output output/llm_pricing.xlsx
 ```
 
+如果要判断是否调价，传入上一份 Excel 快照：
+
+```bash
+.venv/bin/llm-pricing collect \
+  --config configs/pricing_sources.yaml \
+  --previous-excel output/old_llm_pricing.xlsx \
+  --output output/new_llm_pricing.xlsx
+```
+
+不传 `--previous-excel` 时，本次导出的所有记录 `is_history` 都为 `0`。传入上一份
+Excel 时，价格变化前的旧记录会以 `is_history=1` 保留，新价格记录为 `0`。
+
 ## Config
 
 品牌、渠道和官方价格网页维护在 `configs/pricing_sources.yaml`。
@@ -35,6 +47,23 @@ brands:
         enabled: true
 ```
 
+当前默认启用的官方渠道：
+
+- OpenAI: `openai`
+- Anthropic: `anthropic`
+- Google: `aistudio`
+- MiniMax: `minimax`, `tokenplan`
+
 ## Output
 
-Excel 工作表名为 `pricing`。`vendor_name` 和 `channel_name` 会按连续相同值纵向合并单元格。
+Excel 会生成 `summary` 和按计费方式拆分的工作表：
+
+- `按输入输出tokens(百万)`
+- `按视频生成时长(秒)`
+- `按视频生成条数(条)`
+- `按图片生成数量(张)`
+- `按输入字符长度(万)`
+- `按音频生成时长(时)`
+- `按生成消耗积分(个)`
+
+每个明细 sheet 内，`vendor_name` 和 `channel_name` 会按连续相同值纵向合并单元格。

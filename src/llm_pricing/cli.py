@@ -8,7 +8,7 @@ import typer
 
 from llm_pricing.collectors.registry import default_registry
 from llm_pricing.config import load_sources
-from llm_pricing.export import export_excel
+from llm_pricing.export import export_excel, load_excel_records, merge_history_records
 from llm_pricing.models import PriceRecord, RunContext
 from llm_pricing.validate import validate_records
 
@@ -42,6 +42,10 @@ def collect(
         bool,
         typer.Option(help="Stop immediately when one channel fails."),
     ] = False,
+    previous_excel: Annotated[
+        Path | None,
+        typer.Option(help="Previous Excel snapshot for history comparison."),
+    ] = None,
 ) -> None:
     """Collect pricing records and export an Excel file."""
     run_time = datetime.now()
@@ -66,7 +70,9 @@ def collect(
                 raise typer.BadParameter(message) from exc
             failures.append(message)
 
-    validated = validate_records(records)
+    previous_records = load_excel_records(previous_excel) if previous_excel is not None else []
+    records_with_history = merge_history_records(records, previous_records)
+    validated = validate_records(records_with_history)
     export_excel(validated, output_path)
     typer.echo(f"exported {len(validated)} records to {output_path}")
 

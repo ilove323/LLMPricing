@@ -93,3 +93,43 @@ def test_openai_openai_collector_parses_official_pricing_tables(monkeypatch) -> 
     )
     assert video_record.traffic_type == "batch"
     assert video_record.video_duration_price == 0.05
+
+
+def test_openai_openai_collector_maps_per_minute_audio_to_hourly_sheet(monkeypatch) -> None:
+    html = """
+<html><body>
+  <table>
+    <thead>
+      <tr>
+        <th>Model</th><th>Modality</th><th>Input</th>
+        <th>Cached input</th><th>Output / cost</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>gpt-realtime-translate</td><td>Audio</td>
+        <td>-</td><td>-</td><td>$0.034 / minute</td>
+      </tr>
+    </tbody>
+  </table>
+</body></html>
+"""
+    monkeypatch.setattr(
+        "llm_pricing.collectors.openai_openai.fetch_text",
+        lambda url, timeout_seconds: html,
+    )
+    source = ChannelSource(
+        vendor_name="OpenAI",
+        default_currency="USD",
+        channel_name="openai",
+        website_url="https://platform.openai.com/docs/pricing",
+        collector="openai_openai",
+    )
+    context = RunContext(update_time=datetime(2026, 6, 23, 9, 0, 0))
+
+    records = OpenAIOpenAICollector().collect(source, context)
+
+    assert len(records) == 1
+    assert records[0].model_name == "gpt-realtime-translate Audio"
+    assert records[0].bill_type == "按音频生成时长(时)"
+    assert records[0].audio_duration_price == 2.04
