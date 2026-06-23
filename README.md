@@ -18,6 +18,9 @@
   --output output/llm_pricing.xlsx
 ```
 
+默认按渠道并发采集，`--workers` 默认值为 `6`。如果要串行排查某个渠道问题，可以传
+`--workers 1`。
+
 如果要判断是否调价，传入上一份 Excel 快照：
 
 ```bash

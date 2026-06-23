@@ -1,11 +1,12 @@
 from pathlib import Path
+from threading import Barrier
 
 from openpyxl import load_workbook
 from typer.testing import CliRunner
 
 from llm_pricing.cli import app
 from llm_pricing.export import export_excel
-from llm_pricing.models import PriceRecord
+from llm_pricing.models import ChannelSource, PriceRecord, RunContext
 
 
 def test_cli_help_displays_collect_command() -> None:
@@ -129,3 +130,102 @@ brands:
     ]
     assert history_values == [1, 0]
     assert input_prices == [1, 2]
+
+
+def test_collect_command_collects_channels_concurrently_by_default(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "pricing_sources.yaml"
+    config_path.write_text(
+        """
+brands:
+  - vendor_name: OpenAI
+    default_currency: USD
+    channels:
+      - channel_name: openai
+        website_url: https://platform.openai.com/docs/pricing
+        collector: openai_openai
+        enabled: true
+  - vendor_name: Anthropic
+    default_currency: USD
+    channels:
+      - channel_name: anthropic
+        website_url: https://www.anthropic.com/pricing
+        collector: anthropic_anthropic
+        enabled: true
+  - vendor_name: Google
+    default_currency: USD
+    channels:
+      - channel_name: aistudio
+        website_url: https://ai.google.dev/gemini-api/docs/pricing
+        collector: google_aistudio
+        enabled: true
+  - vendor_name: MiniMax
+    default_currency: CNY
+    channels:
+      - channel_name: minimax
+        website_url: https://www.minimaxi.com/price
+        collector: minimax_minimax
+        enabled: true
+  - vendor_name: DeepSeek
+    default_currency: CNY
+    channels:
+      - channel_name: deepseek
+        website_url: https://api-docs.deepseek.com/quick_start/pricing
+        collector: deepseek_deepseek
+        enabled: true
+  - vendor_name: BytePlus
+    default_currency: CNY
+    channels:
+      - channel_name: modelark
+        website_url: https://www.volcengine.com/docs/82379/1099320
+        collector: byteplus_modelark
+        enabled: true
+""",
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "pricing.xlsx"
+    barrier = Barrier(6)
+
+    def collect_waiting_at_barrier(
+        self: object,
+        source: ChannelSource,
+        context: RunContext,
+    ) -> list[PriceRecord]:
+        barrier.wait(timeout=1)
+        return [
+            PriceRecord(
+                vendor_name=source.vendor_name,
+                channel_name=source.channel_name,
+                model_name=f"{source.channel_name}-model",
+                model_type="多模态",
+                bill_type="按输入输出tokens(百万)",
+                input_token_price=1.0,
+                output_token_price=2.0,
+                currency=source.default_currency,
+                website_url=source.website_url,
+                effective_date=context.update_time.date().isoformat(),
+                update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+                is_history=0,
+            )
+        ]
+
+    for target in (
+        "llm_pricing.collectors.openai_openai.OpenAIOpenAICollector.collect",
+        "llm_pricing.collectors.anthropic_anthropic.AnthropicAnthropicCollector.collect",
+        "llm_pricing.collectors.google_aistudio.GoogleAistudioCollector.collect",
+        "llm_pricing.collectors.minimax_minimax.MiniMaxMiniMaxCollector.collect",
+        "llm_pricing.collectors.deepseek_deepseek.DeepSeekDeepSeekCollector.collect",
+        "llm_pricing.collectors.byteplus_modelark.BytePlusModelArkCollector.collect",
+    ):
+        monkeypatch.setattr(target, collect_waiting_at_barrier)
+
+    result = CliRunner().invoke(
+        app,
+        ["collect", "--config", str(config_path), "--output", str(output_path)],
+    )
+
+    assert result.exit_code == 0
+    sheet = load_workbook(output_path)["按输入输出tokens(百万)"]
+    assert sheet.max_row == 8
