@@ -138,6 +138,31 @@ def test_default_config_uses_requirement_channel_names() -> None:
 
     channel_names = {source.channel_name for source in sources}
     assert {"awsbedrock", "azurefoundry", "tokenplan"}.isdisjoint(channel_names)
-    assert {"aws", "azure", "openai", "anthropic", "aistudio", "minimax"}.issubset(
+    assert {"aws", "azure", "openai", "anthropic", "vertexai", "google", "minimax"}.issubset(
         channel_names
+    )
+    assert "aistudio" not in channel_names
+
+
+def test_default_config_uses_user_confirmed_pricing_urls() -> None:
+    sources = load_sources(Path("configs/pricing_sources.yaml"))
+    source_by_vendor_channel = {
+        (source.vendor_name, source.channel_name): source for source in sources
+    }
+
+    assert (
+        source_by_vendor_channel[("OpenAI", "azure")].website_url
+        == "https://azure.microsoft.com/en-us/pricing/details/azure-openai/"
+    )
+    assert (
+        source_by_vendor_channel[("Anthropic", "vertexai")].website_url
+        == "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing?hl=zh-cn#claude-models"
+    )
+    assert (
+        source_by_vendor_channel[("Google", "vertexai")].website_url
+        == "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing?hl=zh-cn"
+    )
+    assert (
+        source_by_vendor_channel[("Google", "google")].website_url
+        == "https://ai.google.dev/gemini-api/docs/pricing?hl=zh-cn"
     )

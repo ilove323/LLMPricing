@@ -3,11 +3,13 @@ from __future__ import annotations
 from llm_pricing.collectors.anthropic_anthropic import AnthropicAnthropicCollector
 from llm_pricing.collectors.anthropic_awsbedrock import AnthropicAwsBedrockCollector
 from llm_pricing.collectors.anthropic_azurefoundry import AnthropicAzureFoundryCollector
+from llm_pricing.collectors.anthropic_vertexai import AnthropicVertexAICollector
 from llm_pricing.collectors.base import Collector
 from llm_pricing.collectors.byteplus_modelark import BytePlusModelArkCollector
 from llm_pricing.collectors.deepseek_awsbedrock import DeepSeekAwsBedrockCollector
 from llm_pricing.collectors.deepseek_deepseek import DeepSeekDeepSeekCollector
-from llm_pricing.collectors.google_aistudio import GoogleAistudioCollector
+from llm_pricing.collectors.google_google import GoogleGoogleCollector
+from llm_pricing.collectors.google_vertexai import GoogleVertexAICollector
 from llm_pricing.collectors.minimax_minimax import MiniMaxMiniMaxCollector
 from llm_pricing.collectors.minimax_tokenplan import MiniMaxTokenplanCollector
 from llm_pricing.collectors.openai_awsbedrock import OpenAIAwsBedrockCollector
@@ -34,7 +36,9 @@ def default_registry() -> CollectorRegistry:
         AnthropicAnthropicCollector(),
         AnthropicAzureFoundryCollector(),
         AnthropicAwsBedrockCollector(),
-        GoogleAistudioCollector(),
+        AnthropicVertexAICollector(),
+        GoogleGoogleCollector(),
+        GoogleVertexAICollector(),
         MiniMaxMiniMaxCollector(),
         MiniMaxTokenplanCollector(),
         DeepSeekDeepSeekCollector(),

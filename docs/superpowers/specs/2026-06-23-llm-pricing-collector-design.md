@@ -101,7 +101,7 @@ LLMPricing/
         anthropic_anthropic.py
         anthropic_aws.py
         google_vertexai.py
-        google_aistudio.py
+        google_google.py
         volcengine_doubao.py
       parsers/
         __init__.py
@@ -161,9 +161,9 @@ brands:
         collector: google_vertexai
         enabled: true
 
-      - channel_name: aistudio
-        website_url: https://ai.google.dev/gemini-api/docs/pricing
-        collector: google_aistudio
+      - channel_name: google
+        website_url: https://ai.google.dev/gemini-api/docs/pricing?hl=zh-cn
+        collector: google_google
         enabled: true
 ```
 
@@ -171,7 +171,7 @@ brands:
 
 - `vendor_name`：品牌名称，写入 Excel 的 `vendor_name`。
 - `default_currency`：品牌默认货币，国外模型通常为 `USD`，国内模型通常为 `CNY`。
-- `channel_name`：渠道名称，使用小写英文，例如 `openai`、`anthropic`、`aws`、`vertexai`、`aistudio`、`azure`。
+- `channel_name`：渠道名称，使用小写英文，例如 `openai`、`anthropic`、`aws`、`vertexai`、`google`、`azure`。
 - `website_url`：官方价格页面或官方价格 API 地址。
 - `collector`：采集器名称，由 Collector Registry 映射到具体实现。
 - `enabled`：是否启用该渠道采集。

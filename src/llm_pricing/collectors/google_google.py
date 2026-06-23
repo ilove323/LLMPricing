@@ -9,8 +9,8 @@ from llm_pricing.http import fetch_text
 from llm_pricing.models import PRICE_VALUE_FIELDS, ChannelSource, PriceRecord, RunContext
 
 
-class GoogleAistudioCollector:
-    name = "google_aistudio"
+class GoogleGoogleCollector:
+    name = "google_google"
 
     def collect(self, source: ChannelSource, context: RunContext) -> list[PriceRecord]:
         html = fetch_text(source.website_url, context.timeout_seconds)
@@ -34,9 +34,14 @@ def _parse_table(table: Tag, source: ChannelSource, context: RunContext) -> list
 
     model_name = _model_heading(table)
     traffic_type = _traffic_type(table)
-    if "per second" in " ".join(header):
+    joined_header = " ".join(header)
+    if "per second" in joined_header or "美元/秒" in joined_header:
         return _video_records(rows[1:], paid_index, model_name, source, context, traffic_type)
-    if "per 1m tokens" in " ".join(header) or "per 1m token" in " ".join(header):
+    if (
+        "per 1m tokens" in joined_header
+        or "per 1m token" in joined_header
+        or "100 万个 token" in joined_header
+    ):
         return _token_records(rows[1:], paid_index, model_name, source, context, traffic_type)
     if _looks_like_image_table(model_name, rows, paid_index, header):
         return _image_records(rows[1:], paid_index, model_name, source, context, traffic_type)
@@ -66,21 +71,41 @@ def _paid_column_index(header: list[str]) -> int | None:
 def _traffic_type(table: Tag) -> str:
     for heading in table.find_all_previous(["h2", "h3", "h4"], limit=12):
         text = _clean_text(heading.get_text(" ", strip=True)).lower()
-        if text in {"standard", "batch", "flex", "priority"}:
-            return text
+        if text in {"standard", "标准"}:
+            return "standard"
+        if text in {"batch", "批量"}:
+            return "batch"
+        if text == "flex":
+            return "flex"
+        if text in {"priority", "优先级"}:
+            return "priority"
     return "standard"
 
 
 def _model_heading(table: Tag) -> str:
     prefixes = ("Gemini", "Imagen", "Veo", "Lyria", "Gemma")
-    ignored = {"standard", "batch", "flex", "priority", "free", "paid", "enterprise"}
+    ignored = {
+        "standard",
+        "batch",
+        "flex",
+        "priority",
+        "free",
+        "paid",
+        "enterprise",
+        "标准",
+        "批量",
+        "优先级",
+        "免费",
+        "付费",
+        "企业",
+    }
     for heading in table.find_all_previous(["h1", "h2", "h3", "h4"], limit=24):
         text = _clean_text(heading.get_text(" ", strip=True))
         if not text or text.lower() in ignored:
             continue
         if text.startswith(prefixes):
             return text
-    return "Google AI Studio"
+    return "Google Gemini API"
 
 
 def _looks_like_image_table(
@@ -90,6 +115,8 @@ def _looks_like_image_table(
     header: list[str],
 ) -> bool:
     if "per image" in " ".join(header):
+        return True
+    if "美元/张图片" in " ".join(header):
         return True
     if "imagen" in model_name.lower():
         return any("image" in _cell(cells, 0).lower() for cells in rows[1:])
@@ -105,26 +132,30 @@ def _token_records(
     traffic_type: str,
 ) -> list[PriceRecord]:
     input_prices: list[float] = []
+    input_audio_prices: list[float] = []
     output_prices: list[float] = []
+    cache_read_prices: list[float] = []
     image_price_rows: list[tuple[str, list[float]]] = []
     for cells in rows:
         label = _cell(cells, 0).lower()
         paid_value = _cell(cells, paid_index)
-        if label.startswith("input price"):
-            input_prices = _prices(paid_value)
-        elif label.startswith("output price"):
+        if label.startswith("input price") or label.startswith("输入价格"):
+            input_prices, input_audio_prices = _input_prices(paid_value)
+        elif label.startswith("output price") or label.startswith("输出价格"):
             if "per image" in paid_value.lower():
                 output_prices = _token_output_prices(paid_value)
                 image_price_rows.append((label, _image_prices_from_token_output(paid_value)))
             else:
-                output_prices = _prices(paid_value)
+                output_prices = _contextual_prices(paid_value)
+        elif label.startswith("上下文缓存价格") or label.startswith("context cache"):
+            cache_read_prices = _contextual_prices(paid_value)
 
-    if not input_prices and not output_prices and not image_price_rows:
+    if not input_prices and not output_prices and not cache_read_prices and not image_price_rows:
         return []
 
-    conditions = _conditions(max(len(input_prices), len(output_prices)))
+    conditions = _conditions(max(len(input_prices), len(output_prices), len(cache_read_prices)))
     records: list[PriceRecord] = []
-    if input_prices or output_prices:
+    if input_prices or output_prices or cache_read_prices:
         for index, condition in enumerate(conditions):
             records.append(
                 _record(
@@ -136,7 +167,9 @@ def _token_records(
                     bill_condition=condition,
                     traffic_type=traffic_type,
                     input_token_price=_price_at(input_prices, index),
+                    input_audio_price=_price_at(input_audio_prices, index),
                     output_token_price=_price_at(output_prices, index),
+                    cache_read_price=_price_at(cache_read_prices, index),
                 )
             )
     for label, image_prices in image_price_rows:
@@ -229,15 +262,31 @@ def _cell(cells: list[str], index: int) -> str:
 
 
 def _prices(value: str) -> list[float]:
-    return [
-        float(match)
-        for match in re.findall(r"\$\s*([-+]?\d+(?:\.\d+)?)", value.replace(",", ""))
-    ]
+    normalized = value.replace(",", "")
+    matches = re.findall(r"\$\s*([-+]?\d+(?:\.\d+)?)|([-+]?\d+(?:\.\d+)?)\s*美元", normalized)
+    return [float(left or right) for left, right in matches]
+
+
+def _input_prices(value: str) -> tuple[list[float], list[float]]:
+    lower = value.lower()
+    if ("音频" in value or "audio" in lower) and "提示" not in value and "prompts" not in lower:
+        prices = _prices(value)
+        return prices[:1], prices[1:2]
+    prices = _contextual_prices(value)
+    return prices, []
+
+
+def _contextual_prices(value: str) -> list[float]:
+    prices = _prices(value)
+    lower = value.lower()
+    if "提示" in value or "prompts" in lower:
+        return prices[:2]
+    return prices[:1]
 
 
 def _token_output_prices(value: str) -> list[float]:
     lower = value.lower()
-    if "(text" not in lower and "text and" not in lower:
+    if "(text" not in lower and "text and" not in lower and "文本" not in value:
         return []
     prices = _prices(value)
     return prices[:1]
@@ -284,7 +333,9 @@ def _record(
     bill_condition: str,
     traffic_type: str,
     input_token_price: float | None = None,
+    input_audio_price: float | None = None,
     output_token_price: float | None = None,
+    cache_read_price: float | None = None,
     video_duration_price: float | None = None,
     image_gen_price: float | None = None,
 ) -> PriceRecord:
@@ -297,7 +348,9 @@ def _record(
         bill_condition=bill_condition,
         traffic_type=traffic_type,
         input_token_price=input_token_price,
+        input_audio_price=input_audio_price,
         output_token_price=output_token_price,
+        cache_read_price=cache_read_price,
         video_duration_price=video_duration_price,
         image_gen_price=image_gen_price,
         currency=source.default_currency,

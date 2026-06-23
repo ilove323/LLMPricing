@@ -27,6 +27,8 @@ def token_record(
     output_token_price: float | None = None,
     cache_read_price: float | None = None,
     cache_creation_price: float | None = None,
+    cache_creation_5m_price: float | None = None,
+    cache_creation_1h_price: float | None = None,
     input_audio_price: float | None = None,
 ) -> PriceRecord:
     return PriceRecord(
@@ -41,6 +43,8 @@ def token_record(
         output_token_price=output_token_price,
         cache_read_price=cache_read_price,
         cache_creation_price=cache_creation_price,
+        cache_creation_5m_price=cache_creation_5m_price,
+        cache_creation_1h_price=cache_creation_1h_price,
         input_audio_price=input_audio_price,
         currency=source.default_currency,
         website_url=source.website_url,

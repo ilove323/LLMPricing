@@ -157,9 +157,9 @@ brands:
   - vendor_name: Google
     default_currency: USD
     channels:
-      - channel_name: aistudio
-        website_url: https://ai.google.dev/gemini-api/docs/pricing
-        collector: google_aistudio
+      - channel_name: google
+        website_url: https://ai.google.dev/gemini-api/docs/pricing?hl=zh-cn
+        collector: google_google
         enabled: true
   - vendor_name: MiniMax
     default_currency: CNY
@@ -230,7 +230,7 @@ brands:
     for target in (
         "llm_pricing.collectors.openai_openai.OpenAIOpenAICollector.collect",
         "llm_pricing.collectors.anthropic_anthropic.AnthropicAnthropicCollector.collect",
-        "llm_pricing.collectors.google_aistudio.GoogleAistudioCollector.collect",
+        "llm_pricing.collectors.google_google.GoogleGoogleCollector.collect",
         "llm_pricing.collectors.minimax_minimax.MiniMaxMiniMaxCollector.collect",
         "llm_pricing.collectors.deepseek_deepseek.DeepSeekDeepSeekCollector.collect",
         "llm_pricing.collectors.byteplus_modelark.BytePlusModelArkCollector.collect",

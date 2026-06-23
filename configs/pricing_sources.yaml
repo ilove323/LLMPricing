@@ -30,19 +30,29 @@ brands:
         website_url: https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry
         collector: anthropic_azurefoundry
         currency: USD
-        enabled: false
+        enabled: true
       - channel_name: aws
         website_url: https://aws.amazon.com/bedrock/pricing/
         collector: anthropic_awsbedrock
+        currency: USD
+        enabled: true
+      - channel_name: vertexai
+        website_url: https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing?hl=zh-cn#claude-models
+        collector: anthropic_vertexai
         currency: USD
         enabled: true
 
   - vendor_name: Google
     default_currency: USD
     channels:
-      - channel_name: aistudio
-        website_url: https://ai.google.dev/gemini-api/docs/pricing
-        collector: google_aistudio
+      - channel_name: vertexai
+        website_url: https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing?hl=zh-cn
+        collector: google_vertexai
+        currency: USD
+        enabled: true
+      - channel_name: google
+        website_url: https://ai.google.dev/gemini-api/docs/pricing?hl=zh-cn
+        collector: google_google
         currency: USD
         enabled: true
 
