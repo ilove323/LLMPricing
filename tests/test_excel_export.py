@@ -40,7 +40,10 @@ def test_sort_records_for_excel_groups_vendor_and_channel() -> None:
 
     sorted_records = sort_records_for_excel(records)
 
-    assert [(record.vendor_name, record.channel_name, record.model_name) for record in sorted_records] == [
+    sorted_keys = [
+        (record.vendor_name, record.channel_name, record.model_name) for record in sorted_records
+    ]
+    assert sorted_keys == [
         ("Anthropic", "anthropic", "claude-sonnet-4"),
         ("OpenAI", "azure", "gpt-4.1"),
         ("OpenAI", "openai", "gpt-4.1"),
@@ -61,7 +64,8 @@ def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -
 
     workbook = load_workbook(output_path)
     sheet = workbook["pricing"]
-    assert [sheet.cell(row=1, column=index).value for index in range(1, len(PRICE_COLUMNS) + 1)] == PRICE_COLUMNS
+    header = [sheet.cell(row=1, column=index).value for index in range(1, len(PRICE_COLUMNS) + 1)]
+    assert header == PRICE_COLUMNS
     assert "A3:A5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
     assert "B4:B5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
     assert sheet.freeze_panes == "A2"

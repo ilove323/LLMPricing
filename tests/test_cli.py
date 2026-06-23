@@ -35,7 +35,10 @@ brands:
   <tr><td>gpt-4.1</td><td>$2 / 1M tokens</td><td>$8 / 1M tokens</td></tr>
 </table></body></html>
 """
-    monkeypatch.setattr("llm_pricing.collectors.openai_openai.fetch_text", lambda url, timeout_seconds: html)
+    monkeypatch.setattr(
+        "llm_pricing.collectors.openai_openai.fetch_text",
+        lambda url, timeout_seconds: html,
+    )
 
     runner = CliRunner()
     result = runner.invoke(

@@ -7,7 +7,10 @@ from llm_pricing.models import ChannelSource, RunContext
 
 def test_openai_openai_collector_parses_fixture(monkeypatch) -> None:
     html = Path("tests/fixtures/openai_pricing.html").read_text(encoding="utf-8")
-    monkeypatch.setattr("llm_pricing.collectors.openai_openai.fetch_text", lambda url, timeout_seconds: html)
+    monkeypatch.setattr(
+        "llm_pricing.collectors.openai_openai.fetch_text",
+        lambda url, timeout_seconds: html,
+    )
     source = ChannelSource(
         vendor_name="OpenAI",
         default_currency="USD",

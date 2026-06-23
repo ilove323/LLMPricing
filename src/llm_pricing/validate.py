@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from llm_pricing.models import BILL_TYPES, PRICE_VALUE_FIELDS, PriceRecord, TRAFFIC_TYPES
+from llm_pricing.models import (
+    BILL_TYPES,
+    PRICE_VALUE_FIELDS,
+    TRAFFIC_TYPES,
+    PriceRecord,
+)
 
 REQUIRED_FIELDS = [
     "vendor_name",

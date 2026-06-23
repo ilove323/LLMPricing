@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -21,11 +22,26 @@ def main() -> None:
 
 @app.command()
 def collect(
-    config: Path = typer.Option(Path("configs/pricing_sources.yaml"), help="Pricing source config path."),
-    output: Path | None = typer.Option(None, help="Excel output path."),
-    only_vendor: str | None = typer.Option(None, help="Only collect one vendor."),
-    only_channel: str | None = typer.Option(None, help="Only collect one channel."),
-    fail_fast: bool = typer.Option(False, help="Stop immediately when one channel fails."),
+    config: Annotated[
+        Path,
+        typer.Option(help="Pricing source config path."),
+    ] = Path("configs/pricing_sources.yaml"),
+    output: Annotated[
+        Path | None,
+        typer.Option(help="Excel output path."),
+    ] = None,
+    only_vendor: Annotated[
+        str | None,
+        typer.Option(help="Only collect one vendor."),
+    ] = None,
+    only_channel: Annotated[
+        str | None,
+        typer.Option(help="Only collect one channel."),
+    ] = None,
+    fail_fast: Annotated[
+        bool,
+        typer.Option(help="Stop immediately when one channel fails."),
+    ] = False,
 ) -> None:
     """Collect pricing records and export an Excel file."""
     run_time = datetime.now()
