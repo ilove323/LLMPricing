@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+import re
+
+from llm_pricing.models import ChannelSource, PriceRecord, RunContext
+
+
+def clean_text(value: str) -> str:
+    return " ".join(value.replace("\xa0", " ").split())
+
+
+def parse_price(value: str) -> float | None:
+    if value.strip() in {"", "-", "\\-", "N/A", "Not supported", "Not supported yet"}:
+        return None
+    match = re.search(r"[-+]?\d+(?:\.\d+)?", value.replace(",", ""))
+    return float(match.group(0)) if match else None
+
+
+def token_record(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    bill_condition: str,
+    traffic_type: str = "standard",
+    model_type: str = "多模态",
+    input_token_price: float | None = None,
+    output_token_price: float | None = None,
+    cache_read_price: float | None = None,
+    cache_creation_price: float | None = None,
+    input_audio_price: float | None = None,
+) -> PriceRecord:
+    return PriceRecord(
+        vendor_name=source.vendor_name,
+        channel_name=source.channel_name,
+        model_name=model_name,
+        model_type=model_type,
+        bill_type="按输入输出tokens(百万)",
+        bill_condition=bill_condition,
+        traffic_type=traffic_type,
+        input_token_price=input_token_price,
+        output_token_price=output_token_price,
+        cache_read_price=cache_read_price,
+        cache_creation_price=cache_creation_price,
+        input_audio_price=input_audio_price,
+        currency=source.default_currency,
+        website_url=source.website_url,
+        effective_date=context.update_time.strftime("%Y-%m-%d"),
+        update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+        is_history=0,
+    )
+
+
+def image_record(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    price: float,
+    bill_condition: str = "default",
+) -> PriceRecord:
+    return PriceRecord(
+        vendor_name=source.vendor_name,
+        channel_name=source.channel_name,
+        model_name=model_name,
+        model_type="图像",
+        bill_type="按图片生成数量(张)",
+        bill_condition=bill_condition,
+        traffic_type="standard",
+        image_gen_price=price,
+        currency=source.default_currency,
+        website_url=source.website_url,
+        effective_date=context.update_time.strftime("%Y-%m-%d"),
+        update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+        is_history=0,
+    )
+
+
+def video_count_record(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    price: float,
+    bill_condition: str = "default",
+) -> PriceRecord:
+    return PriceRecord(
+        vendor_name=source.vendor_name,
+        channel_name=source.channel_name,
+        model_name=model_name,
+        model_type="视频",
+        bill_type="按视频生成条数(条)",
+        bill_condition=bill_condition,
+        traffic_type="standard",
+        video_count_price=price,
+        currency=source.default_currency,
+        website_url=source.website_url,
+        effective_date=context.update_time.strftime("%Y-%m-%d"),
+        update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+        is_history=0,
+    )

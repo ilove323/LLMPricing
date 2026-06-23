@@ -49,10 +49,12 @@ brands:
 
 当前默认启用的官方渠道：
 
-- OpenAI: `openai`
-- Anthropic: `anthropic`
+- OpenAI: `openai`, `azurefoundry`, `awsbedrock`
+- Anthropic: `anthropic`, `azurefoundry`, `awsbedrock`
 - Google: `aistudio`
 - MiniMax: `minimax`, `tokenplan`
+- DeepSeek: `deepseek`, `awsbedrock`
+- BytePlus: `modelark`
 
 ## Output
 

@@ -6,6 +6,14 @@ brands:
         website_url: https://platform.openai.com/docs/pricing
         collector: openai_openai
         enabled: true
+      - channel_name: azurefoundry
+        website_url: https://azure.microsoft.com/en-us/pricing/details/azure-openai/
+        collector: openai_azurefoundry
+        enabled: true
+      - channel_name: awsbedrock
+        website_url: https://aws.amazon.com/bedrock/pricing/
+        collector: openai_awsbedrock
+        enabled: true
 
   - vendor_name: Anthropic
     default_currency: USD
@@ -13,6 +21,14 @@ brands:
       - channel_name: anthropic
         website_url: https://docs.anthropic.com/en/docs/about-claude/pricing
         collector: anthropic_anthropic
+        enabled: true
+      - channel_name: azurefoundry
+        website_url: https://docs.anthropic.com/en/docs/about-claude/pricing
+        collector: anthropic_azurefoundry
+        enabled: true
+      - channel_name: awsbedrock
+        website_url: https://aws.amazon.com/bedrock/pricing/
+        collector: anthropic_awsbedrock
         enabled: true
 
   - vendor_name: Google
@@ -33,4 +49,24 @@ brands:
       - channel_name: tokenplan
         website_url: https://platform.minimax.io/docs/guides/pricing-token-plan
         collector: minimax_tokenplan
+        enabled: true
+
+  - vendor_name: DeepSeek
+    default_currency: USD
+    channels:
+      - channel_name: deepseek
+        website_url: https://api-docs.deepseek.com/quick_start/pricing
+        collector: deepseek_deepseek
+        enabled: true
+      - channel_name: awsbedrock
+        website_url: https://aws.amazon.com/bedrock/pricing/
+        collector: deepseek_awsbedrock
+        enabled: true
+
+  - vendor_name: BytePlus
+    default_currency: USD
+    channels:
+      - channel_name: modelark
+        website_url: https://docs.byteplus.com/en/docs/ModelArk/1544106
+        collector: byteplus_modelark
         enabled: true
