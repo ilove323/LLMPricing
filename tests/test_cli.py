@@ -182,11 +182,27 @@ brands:
         website_url: https://www.volcengine.com/docs/82379/1099320
         collector: byteplus_modelark
         enabled: true
+      - channel_name: modelark
+        website_url: https://www.volcengine.com/docs/82379/1099320
+        collector: byteplus_modelark
+        enabled: true
+      - channel_name: modelark
+        website_url: https://www.volcengine.com/docs/82379/1099320
+        collector: byteplus_modelark
+        enabled: true
+      - channel_name: modelark
+        website_url: https://www.volcengine.com/docs/82379/1099320
+        collector: byteplus_modelark
+        enabled: true
+      - channel_name: modelark
+        website_url: https://www.volcengine.com/docs/82379/1099320
+        collector: byteplus_modelark
+        enabled: true
 """,
         encoding="utf-8",
     )
     output_path = tmp_path / "pricing.xlsx"
-    barrier = Barrier(6)
+    barrier = Barrier(10)
 
     def collect_waiting_at_barrier(
         self: object,
@@ -228,4 +244,4 @@ brands:
 
     assert result.exit_code == 0
     sheet = load_workbook(output_path)["按输入输出tokens(百万)"]
-    assert sheet.max_row == 8
+    assert sheet.max_row == 12

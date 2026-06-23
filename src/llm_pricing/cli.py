@@ -46,7 +46,7 @@ def collect(
     workers: Annotated[
         int,
         typer.Option(help="Concurrent channel collectors."),
-    ] = 6,
+    ] = 10,
     previous_excel: Annotated[
         Path | None,
         typer.Option(help="Previous Excel snapshot for history comparison."),
