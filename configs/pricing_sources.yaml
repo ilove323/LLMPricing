@@ -7,12 +7,12 @@ brands:
         collector: openai_openai
         currency: USD
         enabled: true
-      - channel_name: azurefoundry
+      - channel_name: azure
         website_url: https://azure.microsoft.com/en-us/pricing/details/azure-openai/
         collector: openai_azurefoundry
         currency: USD
         enabled: true
-      - channel_name: awsbedrock
+      - channel_name: aws
         website_url: https://aws.amazon.com/bedrock/pricing/
         collector: openai_awsbedrock
         currency: USD
@@ -26,12 +26,12 @@ brands:
         collector: anthropic_anthropic
         currency: USD
         enabled: true
-      - channel_name: azurefoundry
-        website_url: https://docs.anthropic.com/en/docs/about-claude/pricing
+      - channel_name: azure
+        website_url: https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry
         collector: anthropic_azurefoundry
         currency: USD
-        enabled: true
-      - channel_name: awsbedrock
+        enabled: false
+      - channel_name: aws
         website_url: https://aws.amazon.com/bedrock/pricing/
         collector: anthropic_awsbedrock
         currency: USD
@@ -54,7 +54,7 @@ brands:
         collector: minimax_minimax
         currency: USD
         enabled: true
-      - channel_name: tokenplan
+      - channel_name: minimax
         website_url: https://platform.minimax.io/docs/guides/pricing-token-plan
         collector: minimax_tokenplan
         currency: USD
@@ -68,7 +68,7 @@ brands:
         collector: deepseek_deepseek
         currency: USD
         enabled: true
-      - channel_name: awsbedrock
+      - channel_name: aws
         website_url: https://aws.amazon.com/bedrock/pricing/
         collector: deepseek_awsbedrock
         currency: USD

@@ -136,6 +136,26 @@ def test_export_excel_only_writes_needed_price_columns_per_bill_type(tmp_path: P
     assert "output_token_price" not in video_headers
 
 
+def test_export_excel_fits_columns_and_wraps_long_values(tmp_path: Path) -> None:
+    output_path = tmp_path / "pricing.xlsx"
+    long_url = "https://example.com/pricing/" + "very-long-path-segment/" * 5
+    record = make_record("OpenAI", "openai", "gpt-4.1", 2).model_copy(
+        update={"website_url": long_url}
+    )
+
+    export_excel([record], output_path)
+
+    sheet = load_workbook(output_path)["按输入输出tokens(百万)"]
+    headers = [cell.value for cell in sheet[1]]
+    model_column = headers.index("model_name") + 1
+    website_column = headers.index("website_url") + 1
+    model_letter = get_column_letter(model_column)
+    website_letter = get_column_letter(website_column)
+    assert sheet.column_dimensions[model_letter].width >= len("模型名称") + 2
+    assert sheet.column_dimensions[website_letter].width >= 60
+    assert sheet.cell(row=3, column=website_column).alignment.wrap_text is True
+
+
 def test_merge_history_records_marks_changed_previous_row_as_history() -> None:
     previous = [make_record("OpenAI", "openai", "gpt-4.1", 2)]
     current = [make_record("OpenAI", "openai", "gpt-4.1", 3)]

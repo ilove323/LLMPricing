@@ -53,12 +53,15 @@ brands:
 
 当前默认启用的官方渠道：
 
-- OpenAI: `openai`, `azurefoundry`, `awsbedrock`
-- Anthropic: `anthropic`, `azurefoundry`, `awsbedrock`
+- OpenAI: `openai`, `azure`, `aws`
+- Anthropic: `anthropic`, `aws`
 - Google: `aistudio`
-- MiniMax: `minimax`, `tokenplan`
-- DeepSeek: `deepseek`, `awsbedrock`
+- MiniMax: `minimax`
+- DeepSeek: `deepseek`, `aws`
 - BytePlus: `modelark`
+
+`channel_name` 是导出字段，按需求使用小写英文渠道名；`collector` 是内部采集器实现名，
+两者不要求完全一致。
 
 ## Output
 

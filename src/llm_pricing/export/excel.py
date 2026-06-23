@@ -267,9 +267,36 @@ def _apply_sheet_style(sheet: Worksheet, columns: list[str]) -> None:
     sheet.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{sheet.max_row}"
     for column_index, column_name in enumerate(columns, start=1):
         letter = get_column_letter(column_index)
-        if column_name == "website_url":
-            sheet.column_dimensions[letter].width = 48
-        elif column_name in {"vendor_name", "channel_name", "model_name", "bill_condition"}:
-            sheet.column_dimensions[letter].width = 24
-        else:
-            sheet.column_dimensions[letter].width = max(14, min(28, len(column_name) + 2))
+        min_width, max_width = _width_bounds(column_name)
+        max_text_length = max(
+            _display_length(sheet.cell(row=row_index, column=column_index).value)
+            for row_index in range(1, sheet.max_row + 1)
+        )
+        width = max(min_width, min(max_width, max_text_length + 2))
+        sheet.column_dimensions[letter].width = width
+        wrap_column = column_name == "website_url" or max_text_length + 2 > max_width
+        if wrap_column:
+            for row_index in range(1, sheet.max_row + 1):
+                cell = sheet.cell(row=row_index, column=column_index)
+                cell.alignment = Alignment(
+                    horizontal=cell.alignment.horizontal,
+                    vertical=cell.alignment.vertical or "center",
+                    wrap_text=True,
+                )
+
+
+def _width_bounds(column_name: str) -> tuple[int, int]:
+    if column_name == "website_url":
+        return 40, 72
+    if column_name in {"vendor_name", "channel_name", "model_name", "bill_condition"}:
+        return 16, 40
+    if column_name in PRICE_VALUE_FIELDS:
+        return 14, 22
+    return 12, 30
+
+
+def _display_length(value: object) -> int:
+    if value is None:
+        return 0
+    text = str(value)
+    return max((len(part) for part in text.splitlines()), default=0)

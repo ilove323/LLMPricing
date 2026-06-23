@@ -28,10 +28,10 @@ def load_sources(path: Path) -> list[ChannelSource]:
                 continue
             channel_name = _required_str(channel, "channel_name")
             collector = _required_str(channel, "collector")
-            expected_prefix = f"{_normalize_name(vendor_name)}_{_normalize_name(channel_name)}"
+            expected_prefix = f"{_normalize_name(vendor_name)}_"
             if not collector.startswith(expected_prefix):
                 raise ValueError(
-                    "collector must start with normalized vendor and channel: "
+                    "collector must start with normalized vendor: "
                     f"expected prefix {expected_prefix}, got {collector}"
                 )
             sources.append(
