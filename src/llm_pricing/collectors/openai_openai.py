@@ -251,7 +251,7 @@ def _modality_token_record(
             context,
             model_name=display_name,
             traffic_type=traffic_type,
-            minute_price=parse_price_per_million(output_price),
+            audio_duration_price=parse_price_per_million(output_price),
         )
     return model_name, _token_record(
         source,
@@ -271,17 +271,17 @@ def _audio_duration_record(
     context: RunContext,
     model_name: str,
     traffic_type: str,
-    minute_price: float,
+    audio_duration_price: float,
 ) -> PriceRecord:
     return PriceRecord(
         vendor_name=source.vendor_name,
         channel_name=source.channel_name,
         model_name=model_name,
         model_type="音频",
-        bill_type="按音频生成时长(时)",
+        bill_type="按音频生成时长(分钟)",
         bill_condition="default",
         traffic_type=traffic_type,
-        audio_duration_price=minute_price * 60,
+        audio_duration_price=audio_duration_price,
         currency=source.default_currency,
         website_url=source.website_url,
         effective_date=context.update_time.strftime("%Y-%m-%d"),

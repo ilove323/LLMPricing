@@ -95,7 +95,7 @@ def test_openai_openai_collector_parses_official_pricing_tables(monkeypatch) -> 
     assert video_record.video_duration_price == 0.05
 
 
-def test_openai_openai_collector_maps_per_minute_audio_to_hourly_sheet(monkeypatch) -> None:
+def test_openai_openai_collector_preserves_per_minute_audio_pricing(monkeypatch) -> None:
     html = """
 <html><body>
   <table>
@@ -131,5 +131,5 @@ def test_openai_openai_collector_maps_per_minute_audio_to_hourly_sheet(monkeypat
 
     assert len(records) == 1
     assert records[0].model_name == "gpt-realtime-translate Audio"
-    assert records[0].bill_type == "按音频生成时长(时)"
-    assert records[0].audio_duration_price == 2.04
+    assert records[0].bill_type == "按音频生成时长(分钟)"
+    assert records[0].audio_duration_price == 0.034
