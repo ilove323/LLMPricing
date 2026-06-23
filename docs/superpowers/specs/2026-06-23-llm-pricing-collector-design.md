@@ -21,7 +21,7 @@
 
 ### 非功能需求
 
-- 可维护性：新增品牌或渠道时，优先改配置和新增采集器，不修改公共流程。
+- 可维护性：新增品牌或渠道时，优先改配置和新增“品牌 + 渠道”级 collector，不修改公共流程。
 - 可追溯性：每行数据保留 `website_url`、`effective_date`、`update_time`。
 - 可验证性：输出前进行字段必填、枚举、价格字段和合并范围校验。
 - 可扩展性：支持 HTML 静态页、文档页、JSON API、分页 API 和必要时的浏览器渲染采集。
@@ -29,9 +29,9 @@
 
 ## 推荐方案
 
-采用 Python CLI + YAML 配置 + 插件式采集器 + Excel 导出器。
+采用 Python CLI + YAML 配置 + “品牌 + 渠道”级插件式采集器 + Excel 导出器。
 
-该方案把变化快的价格网页 URL 放在 `configs/pricing_sources.yaml`，把不同官网页面的解析差异放在独立 collector 中，把字段校验、排序、Excel 样式和合并单元格作为公共能力复用。
+该方案把变化快的价格网页 URL 放在 `configs/pricing_sources.yaml`，把每个品牌的每个渠道解析逻辑放在独立 collector 中，把字段校验、排序、Excel 样式和合并单元格作为公共能力复用。即使同一个品牌有多个渠道，也不共用一个品牌级 collector；公共代码只沉淀为解析工具、分页工具和导出工具。
 
 不采用数据库，因为用户已明确要求“当场查询完就落 Excel”。不采用管理后台，因为第一版核心目标是采集和交付 Excel 快照。
 
@@ -47,7 +47,7 @@
 
 ### 方案二：配置驱动的插件式采集器
 
-配置文件维护品牌、渠道和价格网页；每类官网页面使用独立 collector；公共模块负责校验和 Excel 导出。
+配置文件维护品牌、渠道和价格网页；每个品牌的每个渠道使用独立 collector；公共模块负责校验和 Excel 导出。
 
 - 优点：边界清楚，方便新增品牌，适合官网页面格式差异大的价格采集场景。
 - 缺点：初始文件数量比单脚本多。
@@ -59,7 +59,7 @@
 
 - 优点：适合强 JavaScript 渲染页面。
 - 缺点：运行慢、部署依赖重、页面结构变化时更脆弱。
-- 结论：不作为默认方案，只作为特定品牌或渠道的 fallback collector。
+- 结论：不作为默认方案，只作为特定品牌 + 渠道 collector 内部的 fallback 实现方式。
 
 ## 系统架构
 
@@ -68,7 +68,7 @@ flowchart LR
   A["configs/pricing_sources.yaml"] --> B["CLI 命令"]
   B --> C["配置读取与校验"]
   C --> D["Collector Registry"]
-  D --> E["品牌/渠道 Collector"]
+  D --> E["品牌 + 渠道 Collector"]
   E --> F["标准价格行 PriceRecord"]
   F --> G["字段校验与排序"]
   G --> H["Excel 导出器"]
@@ -96,13 +96,13 @@ LLMPricing/
       collectors/
         __init__.py
         base.py
-        openai.py
-        anthropic.py
-        google.py
-        aws_bedrock.py
-        azure_openai.py
-        volcengine.py
-        generic_html.py
+        openai_openai.py
+        openai_azure.py
+        anthropic_anthropic.py
+        anthropic_aws.py
+        google_vertexai.py
+        google_aistudio.py
+        volcengine_doubao.py
       parsers/
         __init__.py
         money.py
@@ -115,7 +115,8 @@ LLMPricing/
     test_validate.py
     test_excel_export.py
     collectors/
-      test_generic_html.py
+      test_openai_openai.py
+      test_anthropic_anthropic.py
 ```
 
 ## 配置文件设计
@@ -177,7 +178,7 @@ brands:
 
 ## 标准数据模型
 
-采集器统一输出 `PriceRecord`，字段与需求文档保持一致。
+每个品牌 + 渠道 collector 统一输出 `PriceRecord`，字段与需求文档保持一致。
 
 ```text
 vendor_name
@@ -220,7 +221,7 @@ is_history
 
 ## 采集器设计
 
-所有采集器实现同一个接口：
+所有采集器实现同一个接口。collector 的粒度固定为“品牌 + 渠道”，例如 `openai_openai`、`openai_azure`、`anthropic_anthropic`、`anthropic_aws`、`google_vertexai`。不设置品牌级 collector，也不设置跨品牌通用 collector 作为正式采集入口。
 
 ```python
 class Collector:
@@ -246,6 +247,8 @@ class Collector:
 - 解析模型、计费方式、价格、阶梯条件、流量类型和生效日期。
 - 将不同渠道、不同阶梯、不同流量类型拆为多条 `PriceRecord`。
 - 对分页 API 完整翻页采集。
+
+共享逻辑允许放在公共工具模块中，例如 HTTP 请求、分页循环、HTML 表格抽取、金额解析、日期解析和条件解析。但这些共享模块不能替代品牌 + 渠道 collector；配置文件中的 `collector` 必须始终指向一个具体品牌 + 渠道 collector。
 
 ## 分页 API 规则
 
@@ -428,19 +431,19 @@ llm-pricing collect \
 - 负面：配置错误会直接影响采集结果。
 - 缓解：启动时做配置结构校验，并在日志中输出启用的品牌、渠道和 URL。
 
-### ADR-003：使用插件式 Collector
+### ADR-003：使用品牌 + 渠道级插件式 Collector
 
 状态：已接受。
 
-背景：不同官网价格页结构差异很大，单一解析逻辑难以长期维护。
+背景：不同官网价格页结构差异很大；同一品牌在不同渠道的模型命名、价格单位、分页方式和计费规则也可能不同。用户明确要求每个品牌的每个渠道都有单独 collector，文件多可以接受。
 
-决策：每类品牌或渠道使用独立 collector，实现统一接口并输出 `PriceRecord`。
+决策：每个品牌 + 渠道使用独立 collector，实现统一接口并输出 `PriceRecord`。例如 OpenAI 官网和 Azure OpenAI 分别使用 `openai_openai` 与 `openai_azure`，Anthropic 官网和 AWS Bedrock 分别使用 `anthropic_anthropic` 与 `anthropic_aws`。
 
 后果：
 
-- 正面：解析逻辑隔离，测试粒度清楚，方便逐个品牌扩展。
+- 正面：解析逻辑隔离，测试粒度清楚，渠道差异不会污染同品牌其他 collector。
 - 负面：初始结构比单脚本复杂。
-- 缓解：提供 `generic_html` 采集器处理简单表格页，减少重复代码。
+- 缓解：把重复代码沉淀到 `parsers`、HTTP 工具和分页工具中，但配置入口仍保持品牌 + 渠道级 collector。
 
 ## 第一版范围
 
@@ -451,7 +454,7 @@ llm-pricing collect \
 - 标准数据模型。
 - 配置读取和校验。
 - Collector 接口和注册表。
-- 至少一个可测试的示例 collector。
+- 至少两个可测试的品牌 + 渠道 collector 示例。
 - Excel 导出器。
 - `vendor_name` 和 `channel_name` 合并单元格。
 - 分页 API 公共测试样例。
