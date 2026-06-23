@@ -1,0 +1,16 @@
+brands:
+  - vendor_name: OpenAI
+    default_currency: USD
+    channels:
+      - channel_name: openai
+        website_url: https://platform.openai.com/docs/pricing
+        collector: openai_openai
+        enabled: true
+
+  - vendor_name: Anthropic
+    default_currency: USD
+    channels:
+      - channel_name: anthropic
+        website_url: https://docs.anthropic.com/en/docs/about-claude/pricing
+        collector: anthropic_anthropic
+        enabled: true
