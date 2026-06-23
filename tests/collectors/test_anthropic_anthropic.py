@@ -27,3 +27,53 @@ def test_anthropic_anthropic_collector_parses_cache_prices(monkeypatch) -> None:
     assert records[0].cache_creation_5m_price == 3.75
     assert records[0].cache_creation_1h_price == 6.0
     assert records[0].cache_read_price == 0.3
+
+
+def test_anthropic_anthropic_collector_parses_official_pricing_tables(monkeypatch) -> None:
+    html = """
+<html><body>
+  <table>
+    <thead>
+      <tr>
+        <th>Model</th><th>Base Input Tokens</th><th>5m Cache Writes</th>
+        <th>1h Cache Writes</th><th>Cache Hits & Refreshes</th><th>Output Tokens</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Claude Sonnet 4.6</td><td>$1.50 / MTok</td><td>$1.875 / MTok</td>
+        <td>$3 / MTok</td><td>$0.15 / MTok</td><td>$7.50 / MTok</td>
+      </tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th>Model</th><th>Batch input</th><th>Batch output</th></tr></thead>
+    <tbody><tr><td>Claude Sonnet 4.6</td><td>$0.75 / MTok</td><td>$3.75 / MTok</td></tr></tbody>
+  </table>
+</body></html>
+"""
+    monkeypatch.setattr(
+        "llm_pricing.collectors.anthropic_anthropic.fetch_text",
+        lambda url, timeout_seconds: html,
+    )
+    source = ChannelSource(
+        vendor_name="Anthropic",
+        default_currency="USD",
+        channel_name="anthropic",
+        website_url="https://docs.anthropic.com/en/docs/about-claude/pricing",
+        collector="anthropic_anthropic",
+    )
+    context = RunContext(update_time=datetime(2026, 6, 23, 9, 0, 0))
+
+    records = AnthropicAnthropicCollector().collect(source, context)
+
+    standard = next(record for record in records if record.traffic_type == "standard")
+    batch = next(record for record in records if record.traffic_type == "batch")
+    assert standard.model_name == "Claude Sonnet 4.6"
+    assert standard.input_token_price == 1.5
+    assert standard.cache_creation_5m_price == 1.875
+    assert standard.cache_creation_1h_price == 3.0
+    assert standard.cache_read_price == 0.15
+    assert standard.output_token_price == 7.5
+    assert batch.input_token_price == 0.75
+    assert batch.output_token_price == 3.75

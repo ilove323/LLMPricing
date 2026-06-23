@@ -26,3 +26,70 @@ def test_openai_openai_collector_parses_fixture(monkeypatch) -> None:
     assert records[0].input_token_price == 2.0
     assert records[0].output_token_price == 8.0
     assert records[0].traffic_type == "standard"
+
+
+def test_openai_openai_collector_parses_official_pricing_tables(monkeypatch) -> None:
+    html = """
+<html><body>
+  <div data-content-switcher-pane="true" data-value="standard">
+    <table>
+      <thead>
+        <tr><th></th><th colspan="3">Short context</th><th colspan="3">Long context</th></tr>
+        <tr>
+          <th>Model</th><th>Input</th><th>Cached input</th><th>Output</th>
+          <th>Input</th><th>Cached input</th><th>Output</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>gpt-5.5</td><td>$5.00</td><td>$0.50</td><td>$30.00</td>
+          <td>$10.00</td><td>$1.00</td><td>$45.00</td>
+        </tr>
+        <tr>
+          <td>gpt-5.4-mini</td><td>$0.25</td><td>$0.025</td><td>$2.00</td>
+          <td>-</td><td>-</td><td>-</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div data-content-switcher-pane="true" data-value="batch">
+    <table>
+      <thead>
+        <tr>
+          <th>Model</th><th>Size</th><th>Portrait</th>
+          <th>Landscape</th><th>Price per second</th>
+        </tr>
+      </thead>
+      <tbody><tr><td>sora-2</td><td>720p</td><td>720x1280</td><td>1280x720</td><td>$0.05</td></tr></tbody>
+    </table>
+  </div>
+</body></html>
+"""
+    monkeypatch.setattr(
+        "llm_pricing.collectors.openai_openai.fetch_text",
+        lambda url, timeout_seconds: html,
+    )
+    source = ChannelSource(
+        vendor_name="OpenAI",
+        default_currency="USD",
+        channel_name="openai",
+        website_url="https://platform.openai.com/docs/pricing",
+        collector="openai_openai",
+    )
+    context = RunContext(update_time=datetime(2026, 6, 23, 9, 0, 0))
+
+    records = OpenAIOpenAICollector().collect(source, context)
+
+    short_record = next(record for record in records if record.bill_condition == "short_context")
+    long_record = next(record for record in records if record.bill_condition == "long_context")
+    video_record = next(record for record in records if record.model_name == "sora-2 720p")
+    assert short_record.model_name == "gpt-5.5"
+    assert short_record.input_token_price == 5.0
+    assert short_record.cache_read_price == 0.5
+    assert long_record.output_token_price == 45.0
+    assert not any(
+        record.model_name == "gpt-5.4-mini" and record.bill_condition == "long_context"
+        for record in records
+    )
+    assert video_record.traffic_type == "batch"
+    assert video_record.video_duration_price == 0.05

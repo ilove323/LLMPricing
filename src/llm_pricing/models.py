@@ -62,7 +62,7 @@ BILL_TYPES = {
     "按生成消耗积分(个)",
 }
 
-TRAFFIC_TYPES = {"standard", "priority", "batch"}
+TRAFFIC_TYPES = {"standard", "priority", "batch", "flex"}
 
 
 class PriceRecord(BaseModel):

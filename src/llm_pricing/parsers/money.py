@@ -8,3 +8,9 @@ def parse_price_per_million(value: str) -> float:
     if match is None:
         raise ValueError(f"cannot parse price from value: {value}")
     return float(match.group(0))
+
+
+def parse_optional_price(value: str) -> float | None:
+    if value.strip() in {"", "-", "—"}:
+        return None
+    return parse_price_per_million(value)
