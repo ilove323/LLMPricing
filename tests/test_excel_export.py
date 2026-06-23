@@ -10,7 +10,7 @@ from llm_pricing.export.excel import (
     merge_history_records,
     sort_records_for_excel,
 )
-from llm_pricing.models import PRICE_COLUMNS, PriceRecord
+from llm_pricing.models import FIELD_DESCRIPTIONS, PRICE_COLUMNS, PriceRecord
 
 
 def make_record(
@@ -81,9 +81,14 @@ def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -
         for index in range(1, len(expected_columns) + 1)
     ]
     assert header == expected_columns
-    assert "A3:A5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
-    assert "B4:B5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
-    assert sheet.freeze_panes == "A2"
+    description_row = [
+        sheet.cell(row=2, column=index).value
+        for index in range(1, len(expected_columns) + 1)
+    ]
+    assert description_row == [FIELD_DESCRIPTIONS[column] for column in expected_columns]
+    assert "A4:A6" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
+    assert "B5:B6" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
+    assert sheet.freeze_panes == "A3"
     last_column = get_column_letter(len(expected_columns))
     assert sheet.auto_filter.ref == f"A1:{last_column}{sheet.max_row}"
 
@@ -105,8 +110,8 @@ def test_export_excel_creates_one_sheet_per_bill_type(tmp_path: Path) -> None:
     ]
     token_sheet = workbook["按输入输出tokens(百万)"]
     video_sheet = workbook["按视频生成时长(秒)"]
-    assert token_sheet.cell(row=2, column=3).value == "gpt-4.1"
-    assert video_sheet.cell(row=2, column=3).value == "sora-2"
+    assert token_sheet.cell(row=3, column=3).value == "gpt-4.1"
+    assert video_sheet.cell(row=3, column=3).value == "sora-2"
 
 
 def test_export_excel_only_writes_needed_price_columns_per_bill_type(tmp_path: Path) -> None:
@@ -165,3 +170,18 @@ def test_load_excel_records_reads_old_pricing_sheet_and_fills_merged_cells(tmp_p
     assert loaded[1].vendor_name == "OpenAI"
     assert loaded[1].channel_name == "openai"
     assert loaded[1].model_name == "gpt-4.1-mini"
+
+
+def test_load_excel_records_skips_description_row_from_new_export(tmp_path: Path) -> None:
+    output_path = tmp_path / "pricing.xlsx"
+    export_excel(
+        [
+            make_record("OpenAI", "openai", "gpt-4.1", 2),
+            make_record("OpenAI", "openai", "gpt-4.1-mini", 0.4),
+        ],
+        output_path,
+    )
+
+    loaded = load_excel_records(output_path)
+
+    assert [record.model_name for record in loaded] == ["gpt-4.1", "gpt-4.1-mini"]

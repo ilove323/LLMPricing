@@ -35,6 +35,35 @@ PRICE_COLUMNS = [
     "is_history",
 ]
 
+FIELD_DESCRIPTIONS = {
+    "vendor_name": "品牌名称",
+    "channel_name": "渠道名称",
+    "model_name": "模型名称",
+    "model_type": "模型类型",
+    "bill_type": "计费方式",
+    "bill_condition": "计费条件",
+    "traffic_type": "流量类型",
+    "input_token_price": "输入 Token 单价（每百万 tokens）",
+    "output_token_price": "输出 Token 单价（每百万 tokens）",
+    "thought_token_price": "思考 Token 单价（每百万 tokens）",
+    "cache_read_price": "缓存读取单价（每百万 tokens）",
+    "cache_creation_price": "缓存写入/创建单价（每百万 tokens）",
+    "cache_creation_5m_price": "5 分钟缓存写入单价（每百万 tokens）",
+    "cache_creation_1h_price": "1 小时缓存写入单价（每百万 tokens）",
+    "input_audio_price": "音频输入单价（每百万 tokens）",
+    "video_count_price": "视频生成单价（每条）",
+    "video_duration_price": "视频生成单价（每秒）",
+    "image_gen_price": "图片生成单价（每张）",
+    "char_input_price": "输入字符单价（每万字符）",
+    "audio_duration_price": "音频生成单价（每分钟）",
+    "credits_unit_price": "积分单价（每个）",
+    "currency": "币种",
+    "website_url": "官方价格页面",
+    "effective_date": "价格生效日期",
+    "update_time": "采集更新时间",
+    "is_history": "是否历史价格（0 否，1 是）",
+}
+
 COMMON_PRICE_COLUMNS = [
     "vendor_name",
     "channel_name",

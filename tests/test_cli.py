@@ -122,10 +122,10 @@ brands:
     history_column = headers.index("is_history") + 1
     input_price_column = headers.index("input_token_price") + 1
     history_values = [
-        sheet.cell(row=row, column=history_column).value for row in range(2, sheet.max_row + 1)
+        sheet.cell(row=row, column=history_column).value for row in range(3, sheet.max_row + 1)
     ]
     input_prices = [
-        sheet.cell(row=row, column=input_price_column).value for row in range(2, sheet.max_row + 1)
+        sheet.cell(row=row, column=input_price_column).value for row in range(3, sheet.max_row + 1)
     ]
     assert history_values == [1, 0]
     assert input_prices == [1, 2]

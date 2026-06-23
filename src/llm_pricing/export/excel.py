@@ -14,11 +14,16 @@ from llm_pricing.models import (
     BILL_TYPE_PRICE_FIELDS,
     COMMON_PRICE_COLUMNS,
     COMMON_TRAILING_COLUMNS,
+    FIELD_DESCRIPTIONS,
     PRICE_COLUMNS,
     PRICE_IDENTITY_FIELDS,
     PRICE_VALUE_FIELDS,
     PriceRecord,
 )
+
+HEADER_ROW = 1
+DESCRIPTION_ROW = 2
+DATA_START_ROW = 3
 
 
 def columns_for_bill_type(bill_type: str) -> list[str]:
@@ -74,7 +79,7 @@ def load_excel_records(path: Path) -> list[PriceRecord]:
         if sheet.max_row < 2:
             continue
         headers = [
-            sheet.cell(row=1, column=column).value
+            sheet.cell(row=HEADER_ROW, column=column).value
             for column in range(1, sheet.max_column + 1)
         ]
         required_columns = set(COMMON_PRICE_COLUMNS + COMMON_TRAILING_COLUMNS)
@@ -88,6 +93,8 @@ def load_excel_records(path: Path) -> list[PriceRecord]:
                 if headers[column - 1] is not None
             }
             if not any(raw.get(column) is not None for column in PRICE_COLUMNS):
+                continue
+            if _is_description_row(raw):
                 continue
             for merged_field in ("vendor_name", "channel_name"):
                 if raw.get(merged_field) is None:
@@ -112,6 +119,7 @@ def export_excel(records: list[PriceRecord], output_path: Path) -> Path:
         bill_records = sort_records_for_excel(grouped.get(bill_type, []))
         columns = columns_for_bill_type(bill_type)
         _write_header(sheet, columns)
+        _write_description_row(sheet, columns)
         _write_rows(sheet, bill_records, columns)
         _merge_grouped_cells(sheet, bill_records)
         _apply_sheet_style(sheet, columns)
@@ -131,6 +139,14 @@ def _blank_to_none(value: object) -> object | None:
     if value == "":
         return None
     return value
+
+
+def _is_description_row(raw: dict[str, object]) -> bool:
+    matched_descriptions = sum(
+        raw.get(column_name) == description
+        for column_name, description in FIELD_DESCRIPTIONS.items()
+    )
+    return matched_descriptions >= 3
 
 
 def _group_by_bill_type(records: list[PriceRecord]) -> dict[str, list[PriceRecord]]:
@@ -164,14 +180,25 @@ def _write_summary(sheet: Worksheet, records: list[PriceRecord]) -> None:
 
 def _write_header(sheet: Worksheet, columns: list[str]) -> None:
     for column_index, column_name in enumerate(columns, start=1):
-        cell = sheet.cell(row=1, column=column_index, value=column_name)
+        cell = sheet.cell(row=HEADER_ROW, column=column_index, value=column_name)
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="D9EAF7")
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
 
+def _write_description_row(sheet: Worksheet, columns: list[str]) -> None:
+    for column_index, column_name in enumerate(columns, start=1):
+        cell = sheet.cell(
+            row=DESCRIPTION_ROW,
+            column=column_index,
+            value=FIELD_DESCRIPTIONS[column_name],
+        )
+        cell.fill = PatternFill("solid", fgColor="FFF2CC")
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+
 def _write_rows(sheet: Worksheet, records: list[PriceRecord], columns: list[str]) -> None:
-    for row_index, record in enumerate(records, start=2):
+    for row_index, record in enumerate(records, start=DATA_START_ROW):
         row = record.to_excel_row()
         for column_index, column_name in enumerate(columns, start=1):
             value = row[column_name]
@@ -200,15 +227,15 @@ def _merge_column_by_key(
     if not records:
         return
 
-    group_start = 2
+    group_start = DATA_START_ROW
     previous_key = key(records[0])
-    for offset, record in enumerate(records[1:], start=3):
+    for offset, record in enumerate(records[1:], start=DATA_START_ROW + 1):
         current_key = key(record)
         if current_key != previous_key:
             _merge_if_needed(sheet, group_start, offset - 1, column_index)
             group_start = offset
             previous_key = current_key
-    _merge_if_needed(sheet, group_start, len(records) + 1, column_index)
+    _merge_if_needed(sheet, group_start, len(records) + DATA_START_ROW - 1, column_index)
 
 
 def _merge_if_needed(sheet: Worksheet, start_row: int, end_row: int, column_index: int) -> None:
@@ -228,7 +255,7 @@ def _merge_if_needed(sheet: Worksheet, start_row: int, end_row: int, column_inde
 
 
 def _apply_sheet_style(sheet: Worksheet, columns: list[str]) -> None:
-    sheet.freeze_panes = "A2"
+    sheet.freeze_panes = "A3"
     sheet.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{sheet.max_row}"
     for column_index, column_name in enumerate(columns, start=1):
         letter = get_column_letter(column_index)
