@@ -126,6 +126,8 @@ def test_export_excel_only_writes_needed_price_columns_per_bill_type(tmp_path: P
     workbook = load_workbook(output_path)
     token_headers = [cell.value for cell in workbook["按输入输出tokens(百万)"][1]]
     video_headers = [cell.value for cell in workbook["按视频生成时长(秒)"][1]]
+    assert "bill_type" not in token_headers
+    assert "bill_type" not in video_headers
     assert "input_token_price" in token_headers
     assert "output_token_price" in token_headers
     assert "video_duration_price" not in token_headers
@@ -185,3 +187,7 @@ def test_load_excel_records_skips_description_row_from_new_export(tmp_path: Path
     loaded = load_excel_records(output_path)
 
     assert [record.model_name for record in loaded] == ["gpt-4.1", "gpt-4.1-mini"]
+    assert [record.bill_type for record in loaded] == [
+        "按输入输出tokens(百万)",
+        "按输入输出tokens(百万)",
+    ]

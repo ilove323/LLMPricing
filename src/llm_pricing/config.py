@@ -37,7 +37,7 @@ def load_sources(path: Path) -> list[ChannelSource]:
             sources.append(
                 ChannelSource(
                     vendor_name=vendor_name,
-                    default_currency=default_currency,
+                    default_currency=_optional_str(channel, "currency", default_currency),
                     channel_name=channel_name,
                     website_url=_required_str(channel, "website_url"),
                     collector=collector,
@@ -51,6 +51,13 @@ def _required_str(data: dict[str, Any], key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or value == "":
         raise ValueError(f"missing required string field: {key}")
+    return value
+
+
+def _optional_str(data: dict[str, Any], key: str, default: str) -> str:
+    value = data.get(key, default)
+    if not isinstance(value, str) or value == "":
+        raise ValueError(f"invalid optional string field: {key}")
     return value
 
 

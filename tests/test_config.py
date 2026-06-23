@@ -56,6 +56,28 @@ brands:
         load_sources(config_path)
 
 
+def test_load_sources_allows_channel_currency_override(tmp_path: Path) -> None:
+    config_path = tmp_path / "pricing_sources.yaml"
+    config_path.write_text(
+        """
+brands:
+  - vendor_name: BytePlus
+    default_currency: USD
+    channels:
+      - channel_name: modelark
+        website_url: https://www.volcengine.com/docs/82379/1099320
+        collector: byteplus_modelark
+        currency: CNY
+        enabled: true
+""",
+        encoding="utf-8",
+    )
+
+    sources = load_sources(config_path)
+
+    assert sources[0].default_currency == "CNY"
+
+
 def test_registry_raises_for_unknown_collector() -> None:
     registry = CollectorRegistry({})
 

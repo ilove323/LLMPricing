@@ -28,7 +28,8 @@ DATA_START_ROW = 3
 
 def columns_for_bill_type(bill_type: str) -> list[str]:
     price_fields = BILL_TYPE_PRICE_FIELDS[bill_type]
-    return [*COMMON_PRICE_COLUMNS, *price_fields, *COMMON_TRAILING_COLUMNS]
+    common_columns = [column for column in COMMON_PRICE_COLUMNS if column != "bill_type"]
+    return [*common_columns, *price_fields, *COMMON_TRAILING_COLUMNS]
 
 
 def sort_records_for_excel(records: list[PriceRecord]) -> list[PriceRecord]:
@@ -82,8 +83,13 @@ def load_excel_records(path: Path) -> list[PriceRecord]:
             sheet.cell(row=HEADER_ROW, column=column).value
             for column in range(1, sheet.max_column + 1)
         ]
-        required_columns = set(COMMON_PRICE_COLUMNS + COMMON_TRAILING_COLUMNS)
+        required_columns = set(
+            column for column in COMMON_PRICE_COLUMNS if column != "bill_type"
+        ) | set(COMMON_TRAILING_COLUMNS)
         if not required_columns.issubset(set(headers)):
+            continue
+        has_bill_type_column = "bill_type" in headers
+        if not has_bill_type_column and sheet_name not in BILL_TYPE_ORDER:
             continue
         previous_values: dict[str, object] = {}
         for row_index in range(2, sheet.max_row + 1):
@@ -96,6 +102,8 @@ def load_excel_records(path: Path) -> list[PriceRecord]:
                 continue
             if _is_description_row(raw):
                 continue
+            if not has_bill_type_column:
+                raw["bill_type"] = sheet_name
             for merged_field in ("vendor_name", "channel_name"):
                 if raw.get(merged_field) is None:
                     raw[merged_field] = previous_values.get(merged_field)

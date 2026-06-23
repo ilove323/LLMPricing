@@ -47,6 +47,7 @@ brands:
       - channel_name: openai
         website_url: https://platform.openai.com/docs/pricing
         collector: openai_openai
+        currency: USD
         enabled: true
 ```
 
@@ -73,4 +74,8 @@ Excel 会生成 `summary` 和按计费方式拆分的工作表：
 
 每个明细 sheet 内，`vendor_name` 和 `channel_name` 会按连续相同值纵向合并单元格。
 每个明细 sheet 第 1 行是字段名，第 2 行是字段说明，第 3 行开始是价格数据。
-各明细 sheet 只输出该计费方式需要填写的价格字段，不打印无关价格列。
+各明细 sheet 只输出该计费方式需要填写的价格字段，不打印无关价格列，也不重复打印
+`bill_type` 列。
+
+币种不做换算。品牌可配置 `default_currency`，渠道可用 `currency` 覆盖；官网价格是 USD
+就导出 USD，是 CNY 就导出 CNY。
