@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 构建一个不落库的大模型官方价格采集 CLI，按配置采集各品牌渠道官方价格并直接导出带合并单元格的 Excel。
+**Goal:** 构建一个不落库的大模型官方价格采集 CLI，按配置采集各品牌渠道官方价格并直接导出 Excel；明细行中品牌和渠道每行完整填充，便于筛选。
 
 **Architecture:** 项目采用 Python CLI + YAML 配置 + 品牌渠道级 collector + Excel 导出器。每个品牌的每个渠道都有独立 collector，例如 `openai_openai`、`openai_azure`、`anthropic_anthropic`；公共模块只负责配置校验、数据模型、分页工具、字段校验和 Excel 导出。
 
@@ -16,7 +16,7 @@
 - 每个品牌的每个渠道使用独立 collector；不设置品牌级 collector，也不设置跨品牌通用 collector 作为正式采集入口。
 - 查询分页 API 时，从第一版开始实现分页采集，不能假设单页包含全部结果。
 - 输出 Excel 使用 Word 需求中的字段集合和字段顺序。
-- 输出 Excel 中 `vendor_name` 和 `channel_name` 按连续相同值纵向合并单元格。
+- 输出 Excel 中 `vendor_name` 和 `channel_name` 每行完整填充，不合并单元格。
 - 不适用的价格字段留空，不填 `0`。
 - 无阶梯计费时 `bill_condition` 填 `default`。
 - 默认流量类型为 `standard`。
@@ -78,7 +78,7 @@ LLMPricing/
 - `collectors/registry.py`：collector 名称到实例的注册表。
 - `collectors/openai_openai.py`：OpenAI 官方渠道 collector 示例。
 - `collectors/anthropic_anthropic.py`：Anthropic 官方渠道 collector 示例。
-- `export/excel.py`：Excel 写入、表头、样式、筛选、冻结、列宽和合并单元格。
+- `export/excel.py`：Excel 写入、表头、样式、筛选、冻结、列宽和自动换行。
 - `cli.py`：命令行入口，串联配置、collector、校验和导出。
 
 ---
@@ -821,7 +821,7 @@ def test_sort_records_for_excel_groups_vendor_and_channel() -> None:
     ]
 
 
-def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -> None:
+def test_export_excel_writes_columns_and_repeats_vendor_channel(tmp_path: Path) -> None:
     output_path = tmp_path / "pricing.xlsx"
     records = [
         make_record("OpenAI", "openai", "gpt-4.1", 2),
@@ -835,8 +835,9 @@ def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -
     workbook = load_workbook(output_path)
     sheet = workbook["pricing"]
     assert [sheet.cell(row=1, column=index).value for index in range(1, len(PRICE_COLUMNS) + 1)] == PRICE_COLUMNS
-    assert "A3:A5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
-    assert "B4:B5" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
+    assert list(sheet.merged_cells.ranges) == []
+    assert sheet["A3"].value == "Anthropic"
+    assert sheet["B3"].value == "anthropic"
     assert sheet.freeze_panes == "A2"
     assert sheet.auto_filter.ref == f"A1:Z{sheet.max_row}"
 ```
@@ -898,7 +899,6 @@ def export_excel(records: list[PriceRecord], output_path: Path) -> Path:
     sheet.title = "pricing"
     _write_header(sheet)
     _write_rows(sheet, sorted_records)
-    _merge_grouped_cells(sheet, sorted_records)
     _apply_sheet_style(sheet)
     workbook.save(output_path)
     return output_path
@@ -921,42 +921,6 @@ def _write_rows(sheet, records: list[PriceRecord]) -> None:
             cell.alignment = Alignment(vertical="center", wrap_text=column_name == "website_url")
             if column_name in PRICE_VALUE_FIELDS and value is not None:
                 cell.number_format = "0.########"
-
-
-def _merge_grouped_cells(sheet, records: list[PriceRecord]) -> None:
-    _merge_column_by_key(sheet, records, column_index=1, key=lambda record: record.vendor_name)
-    _merge_column_by_key(
-        sheet,
-        records,
-        column_index=2,
-        key=lambda record: (record.vendor_name, record.channel_name),
-    )
-
-
-def _merge_column_by_key(sheet, records: list[PriceRecord], column_index: int, key) -> None:
-    if not records:
-        return
-
-    group_start = 2
-    previous_key = key(records[0])
-    for offset, record in enumerate(records[1:], start=3):
-        current_key = key(record)
-        if current_key != previous_key:
-            _merge_if_needed(sheet, group_start, offset - 1, column_index)
-            group_start = offset
-            previous_key = current_key
-    _merge_if_needed(sheet, group_start, len(records) + 1, column_index)
-
-
-def _merge_if_needed(sheet, start_row: int, end_row: int, column_index: int) -> None:
-    if end_row <= start_row:
-        return
-    sheet.merge_cells(start_row=start_row, start_column=column_index, end_row=end_row, end_column=column_index)
-    sheet.cell(row=start_row, column=column_index).alignment = Alignment(
-        horizontal="center",
-        vertical="center",
-        wrap_text=True,
-    )
 
 
 def _apply_sheet_style(sheet) -> None:
@@ -1634,7 +1598,7 @@ brands:
 
 ## Output
 
-Excel 工作表名为 `pricing`。`vendor_name` 和 `channel_name` 会按连续相同值纵向合并单元格。
+Excel 按计费方式拆分工作表。`vendor_name` 和 `channel_name` 每行完整填充，不合并单元格。
 ````
 
 - [ ] **Step 2: Run full test suite**
@@ -1685,7 +1649,7 @@ Spec coverage:
 - 不落库、直接导出 Excel：Task 4 和 Task 7 覆盖。
 - 品牌、渠道和价格网页配置化：Task 3 覆盖。
 - 每个品牌 + 渠道独立 collector：Task 3、Task 6 和全局约束覆盖。
-- Excel 列顺序和合并单元格：Task 4 覆盖。
+- Excel 列顺序和每行完整填充：Task 4 覆盖。
 - 分页 API 从第一版实现分页：Task 5 覆盖。
 - 必填字段、枚举和价格字段校验：Task 2 覆盖。
 - CLI 执行入口：Task 1 和 Task 7 覆盖。

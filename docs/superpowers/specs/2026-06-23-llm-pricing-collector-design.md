@@ -16,14 +16,14 @@
 - 同一模型存在阶梯计费时，不同阶梯分行记录，`bill_condition` 写明条件；无阶梯时填 `default`。
 - 品牌、渠道、价格网页地址维护在专门配置文件中，代码中不硬编码官网价格 URL。
 - 输出 Excel 使用 Word 需求中的字段集合和字段顺序。
-- 输出 Excel 中 `vendor_name` 和 `channel_name` 需要按连续相同值纵向合并单元格。
+- 输出 Excel 中 `vendor_name` 和 `channel_name` 每行都写完整值，不合并单元格，方便筛选。
 - 查询分页 API 时，从第一版开始实现分页采集，不能假设单页包含全部结果。
 
 ### 非功能需求
 
 - 可维护性：新增品牌或渠道时，优先改配置和新增“品牌 + 渠道”级 collector，不修改公共流程。
 - 可追溯性：每行数据保留 `website_url`、`effective_date`、`update_time`。
-- 可验证性：输出前进行字段必填、枚举、价格字段和合并范围校验。
+- 可验证性：输出前进行字段必填、枚举和价格字段校验。
 - 可扩展性：支持 HTML 静态页、文档页、JSON API、分页 API 和必要时的浏览器渲染采集。
 - 运行方式：本地 CLI 执行，适合手动运行或被定时任务调用。
 
@@ -31,7 +31,7 @@
 
 采用 Python CLI + YAML 配置 + “品牌 + 渠道”级插件式采集器 + Excel 导出器。
 
-该方案把变化快的价格网页 URL 放在 `configs/pricing_sources.yaml`，把每个品牌的每个渠道解析逻辑放在独立 collector 中，把字段校验、排序、Excel 样式和合并单元格作为公共能力复用。即使同一个品牌有多个渠道，也不共用一个品牌级 collector；公共代码只沉淀为解析工具、分页工具和导出工具。
+该方案把变化快的价格网页 URL 放在 `configs/pricing_sources.yaml`，把每个品牌的每个渠道解析逻辑放在独立 collector 中，把字段校验、排序和 Excel 样式作为公共能力复用。即使同一个品牌有多个渠道，也不共用一个品牌级 collector；公共代码只沉淀为解析工具、分页工具和导出工具。
 
 不采用数据库，因为用户已明确要求“当场查询完就落 Excel”。不采用管理后台，因为第一版核心目标是采集和交付 Excel 快照。
 
@@ -72,7 +72,7 @@ flowchart LR
   E --> F["标准价格行 PriceRecord"]
   F --> G["字段校验与排序"]
   G --> H["Excel 导出器"]
-  H --> I["合并 vendor_name / channel_name 单元格"]
+  H --> I["每行完整写入 vendor_name / channel_name"]
   I --> J["output/llm_pricing_YYYY-MM-DD_HHMMSS.xlsx"]
 ```
 
@@ -298,29 +298,25 @@ Excel 文件默认输出到 `output/llm_pricing_YYYY-MM-DD_HHMMSS.xlsx`。
 vendor_name -> channel_name -> model_type -> model_name -> traffic_type -> bill_condition
 ```
 
-排序是合并单元格的前置条件。未排序数据不能直接合并。
+排序用于提升浏览和筛选体验，不作为合并单元格前置条件。
 
-### 合并单元格规则
+### 单元格填充规则
 
-- `vendor_name`：连续相同品牌的行纵向合并。
-- `channel_name`：在同一品牌范围内，连续相同渠道的行纵向合并。
-- 表头不参与合并。
-- 只有合并范围大于一行时才执行合并。
-- 合并后单元格垂直居中、水平居中。
-- 其他字段不合并，确保每一行仍代表一条明确价格记录。
+- `vendor_name`：每条价格记录都写完整品牌名。
+- `channel_name`：每条价格记录都写完整渠道名。
+- 表头第 1 行为字段名，第 2 行为字段说明，数据从第 3 行开始。
+- 不合并明细单元格，确保 Excel 筛选、复制和二次处理时每一行信息完整。
 
 示例：
 
 ```text
-OpenAI   openai   gpt-4.1       standard   default
-         openai   gpt-4.1-mini  standard   default
-         azure    gpt-4.1       standard   default
-         azure    gpt-4.1-mini  standard   default
-Claude   anthropic claude-sonnet standard   default
-         aws       claude-sonnet standard   default
+OpenAI   openai     gpt-4.1       standard   default
+OpenAI   openai     gpt-4.1-mini  standard   default
+OpenAI   azure      gpt-4.1       standard   default
+OpenAI   azure      gpt-4.1-mini  standard   default
+Claude   anthropic  claude-sonnet standard   default
+Claude   aws        claude-sonnet standard   default
 ```
-
-在 Excel 中，`OpenAI` 会跨前四行合并；`openai` 和 `azure` 各跨两行合并；`Claude` 跨两行合并。
 
 ### 样式规则
 
@@ -356,7 +352,7 @@ llm-pricing collect \
 - 单个渠道采集失败：默认记录错误并继续其他渠道；最终退出码为非零。
 - 必填字段缺失：记录具体品牌、渠道、模型和字段名。
 - 价格字段全为空：记录为校验失败，因为每条价格行至少需要一个适用价格字段。
-- Excel 合并范围异常：导出失败，避免生成结构错误的文件。
+- Excel 写入异常：导出失败，避免生成结构错误的文件。
 
 ## 日志设计
 
@@ -377,7 +373,7 @@ llm-pricing collect \
 
 - 配置测试：校验合法配置、缺失字段、禁用渠道、未知 collector。
 - 数据模型测试：校验必填字段、枚举、价格字段空值规则。
-- Excel 导出测试：校验列顺序、空价格字段保持空白、`vendor_name` 和 `channel_name` 合并范围正确。
+- Excel 导出测试：校验列顺序、空价格字段保持空白、`vendor_name` 和 `channel_name` 每行完整填充。
 - 分页采集测试：用假 API 响应验证多页、空页、异常页和最大页数保护。
 - Collector 单元测试：用保存的 HTML/API fixture 验证解析结果。
 
@@ -456,7 +452,7 @@ llm-pricing collect \
 - Collector 接口和注册表。
 - 至少两个可测试的品牌 + 渠道 collector 示例。
 - Excel 导出器。
-- `vendor_name` 和 `channel_name` 合并单元格。
+- `vendor_name` 和 `channel_name` 每行完整填充。
 - 分页 API 公共测试样例。
 - 单元测试。
 
@@ -474,6 +470,6 @@ llm-pricing collect \
 - 未保留未决事项或临时占位内容。
 - 架构与用户确认的边界一致：不落库，直接生成 Excel。
 - 已明确品牌、渠道和价格网页由配置文件维护。
-- 已明确 Excel 中 `vendor_name` 和 `channel_name` 的合并单元格规则。
+- 已明确 Excel 中 `vendor_name` 和 `channel_name` 不合并、每行完整填充。
 - 已明确分页 API 从第一版开始实现分页。
 - 已说明不落库对 `is_history` 的影响和后续扩展路径。

@@ -47,3 +47,14 @@ def test_validate_records_rejects_record_without_any_price() -> None:
 def test_validate_records_rejects_invalid_traffic_type() -> None:
     with pytest.raises(ValueError, match="traffic_type"):
         validate_records([make_record(traffic_type="vip")])
+
+
+def test_validate_records_rejects_invalid_model_type() -> None:
+    with pytest.raises(ValueError, match="model_type"):
+        validate_records([make_record(model_type="文本")])
+
+
+def test_validate_records_accepts_extended_model_types_not_in_word() -> None:
+    records = validate_records([make_record(model_type="音乐")])
+
+    assert records[0].model_type == "音乐"

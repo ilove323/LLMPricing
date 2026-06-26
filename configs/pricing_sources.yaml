@@ -26,11 +26,6 @@ brands:
         collector: anthropic_anthropic
         currency: USD
         enabled: true
-      - channel_name: azure
-        website_url: https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry
-        collector: anthropic_azurefoundry
-        currency: USD
-        enabled: true
       - channel_name: aws
         website_url: https://aws.amazon.com/bedrock/pricing/
         collector: anthropic_awsbedrock
@@ -57,26 +52,39 @@ brands:
         enabled: true
 
   - vendor_name: MiniMax
-    default_currency: USD
+    default_currency: CNY
     channels:
       - channel_name: minimax
-        website_url: https://platform.minimax.io/docs/guides/pricing-paygo
+        website_url: https://platform.minimaxi.com/docs/guides/pricing-paygo
         collector: minimax_minimax
-        currency: USD
+        currency: CNY
         enabled: true
-      - channel_name: minimax
-        website_url: https://platform.minimax.io/docs/guides/pricing-token-plan
-        collector: minimax_tokenplan
-        currency: USD
+
+  - vendor_name: GLM
+    default_currency: CNY
+    channels:
+      - channel_name: glm
+        website_url: https://open.bigmodel.cn/pricing
+        collector: glm_glm
+        currency: CNY
+        enabled: true
+
+  - vendor_name: Kimi
+    default_currency: CNY
+    channels:
+      - channel_name: kimi
+        website_url: https://platform.kimi.com/docs/pricing/chat
+        collector: kimi_kimi
+        currency: CNY
         enabled: true
 
   - vendor_name: DeepSeek
-    default_currency: USD
+    default_currency: CNY
     channels:
       - channel_name: deepseek
-        website_url: https://api-docs.deepseek.com/quick_start/pricing
+        website_url: https://api-docs.deepseek.com/zh-cn/quick_start/pricing
         collector: deepseek_deepseek
-        currency: USD
+        currency: CNY
         enabled: true
       - channel_name: aws
         website_url: https://aws.amazon.com/bedrock/pricing/
@@ -84,11 +92,47 @@ brands:
         currency: USD
         enabled: true
 
-  - vendor_name: BytePlus
+  - vendor_name: Volcengine
+    default_currency: CNY
+    channels:
+      - channel_name: volcengine
+        website_url: https://www.volcengine.com/pricing?tab=1&_vtm_=a441938.b105878.0_0.0_0.0.902_7636642794975266345&product=ark_bd
+        collector: volcengine_volcengine
+        currency: CNY
+        enabled: true
+
+  - vendor_name: Kling
+    default_currency: CNY
+    channels:
+      - channel_name: kling
+        website_url: https://kling.ai/dev/pricing
+        collector: kling_kling
+        currency: CNY
+        enabled: true
+
+  - vendor_name: Mureka
     default_currency: USD
     channels:
-      - channel_name: modelark
-        website_url: https://docs.byteplus.com/en/docs/ModelArk/1544106
-        collector: byteplus_modelark
+      - channel_name: mureka
+        website_url: https://platform.mureka.ai/pricing
+        collector: mureka_mureka
+        currency: USD
+        enabled: true
+
+  - vendor_name: Black Forest Labs
+    default_currency: USD
+    channels:
+      - channel_name: bfl
+        website_url: https://bfl.ai/pricing
+        collector: black_forest_labs_bfl
+        currency: USD
+        enabled: true
+
+  - vendor_name: Midjourney
+    default_currency: USD
+    channels:
+      - channel_name: midjourney
+        website_url: https://docs.midjourney.com/hc/en-us/articles/27870484040333-Comparing-Midjourney-Plans
+        collector: midjourney_midjourney
         currency: USD
         enabled: true

@@ -54,11 +54,17 @@ brands:
 当前默认启用的官方渠道：
 
 - OpenAI: `openai`, `azure`, `aws`
-- Anthropic: `anthropic`, `aws`
-- Google: `aistudio`
+- Anthropic: `anthropic`, `aws`, `vertexai`
+- Google: `vertexai`, `google`
 - MiniMax: `minimax`
+- GLM: `glm`
+- Kimi: `kimi`
 - DeepSeek: `deepseek`, `aws`
-- BytePlus: `modelark`
+- Volcengine: `volcengine`
+- Kling: `kling`
+- Mureka: `mureka`
+- Black Forest Labs: `bfl`
+- Midjourney: `midjourney`
 
 `channel_name` 是导出字段，按需求使用小写英文渠道名；`collector` 是内部采集器实现名，
 两者不要求完全一致。
@@ -74,8 +80,11 @@ Excel 会生成 `summary` 和按计费方式拆分的工作表：
 - `按输入字符长度(万)`
 - `按音频生成时长(分钟)`
 - `按生成消耗积分(个)`
+- `按音乐生成数量(首)`
+- `按订阅价格(月)`
 
-每个明细 sheet 内，`vendor_name` 和 `channel_name` 会按连续相同值纵向合并单元格。
+每个明细 sheet 内，每一行都会完整写入 `vendor_name` 和 `channel_name`，不合并单元格，
+方便筛选和二次处理。
 每个明细 sheet 第 1 行是字段名，第 2 行是字段说明，第 3 行开始是价格数据。
 各明细 sheet 只输出该计费方式需要填写的价格字段，不打印无关价格列，也不重复打印
 `bill_type` 列。

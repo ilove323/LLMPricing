@@ -60,7 +60,7 @@ def test_sort_records_for_excel_groups_vendor_and_channel() -> None:
     ]
 
 
-def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -> None:
+def test_export_excel_writes_columns_without_merging_cells(tmp_path: Path) -> None:
     output_path = tmp_path / "pricing.xlsx"
     records = [
         make_record("OpenAI", "openai", "gpt-4.1", 2),
@@ -86,8 +86,12 @@ def test_export_excel_writes_columns_and_merges_vendor_channel(tmp_path: Path) -
         for index in range(1, len(expected_columns) + 1)
     ]
     assert description_row == [FIELD_DESCRIPTIONS[column] for column in expected_columns]
-    assert "A4:A6" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
-    assert "B5:B6" in {str(range_ref) for range_ref in sheet.merged_cells.ranges}
+    assert list(sheet.merged_cells.ranges) == []
+    vendor_column = expected_columns.index("vendor_name") + 1
+    channel_column = expected_columns.index("channel_name") + 1
+    for row_index in range(3, sheet.max_row + 1):
+        assert sheet.cell(row=row_index, column=vendor_column).value
+        assert sheet.cell(row=row_index, column=channel_column).value
     assert sheet.freeze_panes == "A3"
     last_column = get_column_letter(len(expected_columns))
     assert sheet.auto_filter.ref == f"A1:{last_column}{sheet.max_row}"

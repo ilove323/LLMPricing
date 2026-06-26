@@ -27,6 +27,8 @@ PRICE_COLUMNS = [
     "image_gen_price",
     "char_input_price",
     "audio_duration_price",
+    "music_count_price",
+    "subscription_month_price",
     "credits_unit_price",
     "currency",
     "website_url",
@@ -56,6 +58,8 @@ FIELD_DESCRIPTIONS = {
     "image_gen_price": "图片生成单价（每张）",
     "char_input_price": "输入字符单价（每万字符）",
     "audio_duration_price": "音频生成单价（每分钟）",
+    "music_count_price": "音乐生成单价（每首）",
+    "subscription_month_price": "订阅价格（每月）",
     "credits_unit_price": "积分单价（每个）",
     "currency": "币种",
     "website_url": "官方价格页面",
@@ -96,6 +100,8 @@ PRICE_VALUE_FIELDS = [
     "image_gen_price",
     "char_input_price",
     "audio_duration_price",
+    "music_count_price",
+    "subscription_month_price",
     "credits_unit_price",
 ]
 
@@ -106,6 +112,8 @@ BILL_TYPE_ORDER = [
     "按图片生成数量(张)",
     "按输入字符长度(万)",
     "按音频生成时长(分钟)",
+    "按音乐生成数量(首)",
+    "按订阅价格(月)",
     "按生成消耗积分(个)",
 ]
 
@@ -127,6 +135,8 @@ BILL_TYPE_PRICE_FIELDS = {
     "按图片生成数量(张)": ["image_gen_price"],
     "按输入字符长度(万)": ["char_input_price"],
     "按音频生成时长(分钟)": ["audio_duration_price"],
+    "按音乐生成数量(首)": ["music_count_price"],
+    "按订阅价格(月)": ["subscription_month_price"],
     "按生成消耗积分(个)": ["credits_unit_price"],
 }
 
@@ -142,6 +152,18 @@ PRICE_IDENTITY_FIELDS = [
 ]
 
 TRAFFIC_TYPES = {"standard", "priority", "batch", "flex"}
+
+MODEL_TYPES = {
+    "生文",
+    "生图",
+    "视频",
+    "音频",
+    "多模态",
+    "编码推理",
+    "音乐",
+    "积分",
+    "微调",
+}
 
 
 class PriceRecord(BaseModel):
@@ -167,6 +189,8 @@ class PriceRecord(BaseModel):
     image_gen_price: float | None = None
     char_input_price: float | None = None
     audio_duration_price: float | None = None
+    music_count_price: float | None = None
+    subscription_month_price: float | None = None
     credits_unit_price: float | None = None
     currency: str
     website_url: str

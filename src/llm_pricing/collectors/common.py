@@ -65,7 +65,7 @@ def image_record(
         vendor_name=source.vendor_name,
         channel_name=source.channel_name,
         model_name=model_name,
-        model_type="图像",
+        model_type="生图",
         bill_type="按图片生成数量(张)",
         bill_condition=bill_condition,
         traffic_type="standard",
@@ -94,6 +94,55 @@ def video_count_record(
         bill_condition=bill_condition,
         traffic_type="standard",
         video_count_price=price,
+        currency=source.default_currency,
+        website_url=source.website_url,
+        effective_date=context.update_time.strftime("%Y-%m-%d"),
+        update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+        is_history=0,
+    )
+
+
+def music_count_record(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    price: float,
+    bill_condition: str = "default",
+) -> PriceRecord:
+    return PriceRecord(
+        vendor_name=source.vendor_name,
+        channel_name=source.channel_name,
+        model_name=model_name,
+        model_type="音乐",
+        bill_type="按音乐生成数量(首)",
+        bill_condition=bill_condition,
+        traffic_type="standard",
+        music_count_price=price,
+        currency=source.default_currency,
+        website_url=source.website_url,
+        effective_date=context.update_time.strftime("%Y-%m-%d"),
+        update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+        is_history=0,
+    )
+
+
+def subscription_month_record(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    price: float,
+    model_type: str,
+    bill_condition: str = "default",
+) -> PriceRecord:
+    return PriceRecord(
+        vendor_name=source.vendor_name,
+        channel_name=source.channel_name,
+        model_name=model_name,
+        model_type=model_type,
+        bill_type="按订阅价格(月)",
+        bill_condition=bill_condition,
+        traffic_type="standard",
+        subscription_month_price=price,
         currency=source.default_currency,
         website_url=source.website_url,
         effective_date=context.update_time.strftime("%Y-%m-%d"),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from bs4 import BeautifulSoup
 from bs4.element import Tag
 
@@ -34,6 +36,8 @@ def _parse_table(table: Tag, source: ChannelSource, context: RunContext) -> list
             records.append(_legacy_cache_record(cells, source, context))
         elif _is_batch_table(header, cells):
             records.append(_batch_record(cells, source, context))
+        elif _is_fast_mode_table(table, header, cells):
+            records.extend(_fast_mode_records(cells, source, context))
         elif _is_simple_token_table(header, cells):
             records.append(_simple_record(cells, source, context))
     return records
@@ -84,6 +88,10 @@ def _is_legacy_cache_table(header: list[str], cells: list[str]) -> bool:
 
 def _is_simple_token_table(header: list[str], cells: list[str]) -> bool:
     return header[:3] == ["model", "input", "output"] and len(cells) >= 3
+
+
+def _is_fast_mode_table(table: Tag, header: list[str], cells: list[str]) -> bool:
+    return _is_simple_token_table(header, cells) and "fast mode" in _section_heading(table)
 
 
 def _cache_record(cells: list[str], source: ChannelSource, context: RunContext) -> PriceRecord:
@@ -138,6 +146,39 @@ def _simple_record(cells: list[str], source: ChannelSource, context: RunContext)
         input_token_price=parse_optional_price(cells[1]),
         output_token_price=parse_optional_price(cells[2]),
     )
+
+
+def _fast_mode_records(
+    cells: list[str],
+    source: ChannelSource,
+    context: RunContext,
+) -> list[PriceRecord]:
+    return [
+        _token_record(
+            f"{model_name}-fast",
+            source,
+            context,
+            traffic_type="standard",
+            input_token_price=parse_optional_price(cells[1]),
+            output_token_price=parse_optional_price(cells[2]),
+        )
+        for model_name in _split_model_names(cells[0])
+    ]
+
+
+def _split_model_names(model_names: str) -> list[str]:
+    return [
+        _clean_text(model_name)
+        for model_name in re.split(r"\s*/\s*", model_names)
+        if _clean_text(model_name)
+    ]
+
+
+def _section_heading(table: Tag) -> str:
+    heading = table.find_previous(["h2", "h3", "h4"])
+    if not isinstance(heading, Tag):
+        return ""
+    return _clean_text(heading.get_text(" ", strip=True)).lower()
 
 
 def _token_record(

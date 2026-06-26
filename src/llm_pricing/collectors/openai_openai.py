@@ -38,13 +38,23 @@ def _parse_table(
 
     current_group: str | None = None
     current_model: str | None = None
+    current_video_model: str | None = None
     for cells in data_rows:
         if not cells:
             continue
         if _is_context_token_table(header, cells):
             records.extend(_context_records(cells, source, context, traffic_type))
         elif _is_model_size_video_table(header, cells):
-            records.append(_video_record(cells, source, context, traffic_type))
+            model, record = _video_record(
+                cells,
+                current_video_model,
+                source,
+                context,
+                traffic_type,
+            )
+            current_video_model = model
+            if record is not None:
+                records.append(record)
         elif _is_category_token_table(header, cells):
             group, record = _category_token_record(
                 cells,
@@ -143,7 +153,7 @@ def _is_modality_token_table(header: list[str], cells: list[str]) -> bool:
 
 def _is_model_size_video_table(header: list[str], cells: list[str]) -> bool:
     expected = ["model", "size", "portrait", "landscape", "price per second"]
-    return header[:5] == expected and len(cells) >= 5
+    return header[:5] == expected and len(cells) >= 4
 
 
 def _is_training_token_table(header: list[str], cells: list[str]) -> bool:
@@ -169,7 +179,7 @@ def _context_records(
             context,
             model_name=model_name,
             traffic_type=traffic_type,
-            bill_condition="short_context",
+            bill_condition="短上下文",
             input_token_price=parse_optional_price(cells[1]),
             cache_read_price=parse_optional_price(cells[2]),
             output_token_price=parse_optional_price(cells[3]),
@@ -179,7 +189,7 @@ def _context_records(
             context,
             model_name=model_name,
             traffic_type=traffic_type,
-            bill_condition="long_context",
+            bill_condition="长上下文",
             input_token_price=parse_optional_price(cells[4]),
             cache_read_price=parse_optional_price(cells[5]),
             output_token_price=parse_optional_price(cells[6]),
@@ -329,19 +339,27 @@ def _use_case_token_record(
 
 def _video_record(
     cells: list[str],
+    current_model: str | None,
     source: ChannelSource,
     context: RunContext,
     traffic_type: str,
-) -> PriceRecord:
-    return PriceRecord(
+) -> tuple[str | None, PriceRecord | None]:
+    if len(cells) >= 5:
+        model_name, size, _portrait, _landscape, price = cells[:5]
+    elif current_model and len(cells) >= 4:
+        model_name = current_model
+        size, _portrait, _landscape, price = cells[:4]
+    else:
+        return current_model, None
+    return model_name, PriceRecord(
         vendor_name=source.vendor_name,
         channel_name=source.channel_name,
-        model_name=f"{cells[0]} {cells[1]}",
+        model_name=f"{model_name} {size}",
         model_type="视频",
         bill_type="按视频生成时长(秒)",
         bill_condition="default",
         traffic_type=traffic_type,
-        video_duration_price=parse_price_per_million(cells[4]),
+        video_duration_price=parse_price_per_million(price),
         currency=source.default_currency,
         website_url=source.website_url,
         effective_date=context.update_time.strftime("%Y-%m-%d"),

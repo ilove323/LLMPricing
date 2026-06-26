@@ -175,28 +175,28 @@ brands:
         website_url: https://api-docs.deepseek.com/quick_start/pricing
         collector: deepseek_deepseek
         enabled: true
-  - vendor_name: BytePlus
+  - vendor_name: Volcengine
     default_currency: CNY
     channels:
-      - channel_name: modelark
-        website_url: https://www.volcengine.com/docs/82379/1099320
-        collector: byteplus_modelark
+      - channel_name: volcengine
+        website_url: https://www.volcengine.com/pricing?tab=1&_vtm_=a441938.b105878.0_0.0_0.0.902_7636642794975266345&product=ark_bd
+        collector: volcengine_volcengine
         enabled: true
-      - channel_name: modelark
-        website_url: https://www.volcengine.com/docs/82379/1099320
-        collector: byteplus_modelark
+      - channel_name: volcengine
+        website_url: https://www.volcengine.com/pricing?tab=1&_vtm_=a441938.b105878.0_0.0_0.0.902_7636642794975266345&product=ark_bd
+        collector: volcengine_volcengine
         enabled: true
-      - channel_name: modelark
-        website_url: https://www.volcengine.com/docs/82379/1099320
-        collector: byteplus_modelark
+      - channel_name: volcengine
+        website_url: https://www.volcengine.com/pricing?tab=1&_vtm_=a441938.b105878.0_0.0_0.0.902_7636642794975266345&product=ark_bd
+        collector: volcengine_volcengine
         enabled: true
-      - channel_name: modelark
-        website_url: https://www.volcengine.com/docs/82379/1099320
-        collector: byteplus_modelark
+      - channel_name: volcengine
+        website_url: https://www.volcengine.com/pricing?tab=1&_vtm_=a441938.b105878.0_0.0_0.0.902_7636642794975266345&product=ark_bd
+        collector: volcengine_volcengine
         enabled: true
-      - channel_name: modelark
-        website_url: https://www.volcengine.com/docs/82379/1099320
-        collector: byteplus_modelark
+      - channel_name: volcengine
+        website_url: https://www.volcengine.com/pricing?tab=1&_vtm_=a441938.b105878.0_0.0_0.0.902_7636642794975266345&product=ark_bd
+        collector: volcengine_volcengine
         enabled: true
 """,
         encoding="utf-8",
@@ -233,7 +233,7 @@ brands:
         "llm_pricing.collectors.google_google.GoogleGoogleCollector.collect",
         "llm_pricing.collectors.minimax_minimax.MiniMaxMiniMaxCollector.collect",
         "llm_pricing.collectors.deepseek_deepseek.DeepSeekDeepSeekCollector.collect",
-        "llm_pricing.collectors.byteplus_modelark.BytePlusModelArkCollector.collect",
+        "llm_pricing.collectors.volcengine_volcengine.VolcengineVolcengineCollector.collect",
     ):
         monkeypatch.setattr(target, collect_waiting_at_barrier)
 

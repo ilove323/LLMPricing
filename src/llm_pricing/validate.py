@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from llm_pricing.models import (
     BILL_TYPES,
+    MODEL_TYPES,
     PRICE_VALUE_FIELDS,
     TRAFFIC_TYPES,
     PriceRecord,
@@ -41,6 +42,8 @@ def _validate_required_fields(record: PriceRecord, index: int) -> None:
 def _validate_enums(record: PriceRecord, index: int) -> None:
     if record.bill_type not in BILL_TYPES:
         raise ValueError(f"record {index} invalid bill_type: {record.bill_type}")
+    if record.model_type not in MODEL_TYPES:
+        raise ValueError(f"record {index} invalid model_type: {record.model_type}")
     if record.traffic_type not in TRAFFIC_TYPES:
         raise ValueError(f"record {index} invalid traffic_type: {record.traffic_type}")
     if record.is_history not in {0, 1}:

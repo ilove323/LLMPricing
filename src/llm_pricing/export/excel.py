@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -129,7 +127,6 @@ def export_excel(records: list[PriceRecord], output_path: Path) -> Path:
         _write_header(sheet, columns)
         _write_description_row(sheet, columns)
         _write_rows(sheet, bill_records, columns)
-        _merge_grouped_cells(sheet, bill_records)
         _apply_sheet_style(sheet, columns)
     workbook.save(output_path)
     return output_path
@@ -214,52 +211,6 @@ def _write_rows(sheet: Worksheet, records: list[PriceRecord], columns: list[str]
             cell.alignment = Alignment(vertical="center", wrap_text=column_name == "website_url")
             if column_name in PRICE_VALUE_FIELDS and value is not None:
                 cell.number_format = "0.########"
-
-
-def _merge_grouped_cells(sheet: Worksheet, records: list[PriceRecord]) -> None:
-    _merge_column_by_key(sheet, records, column_index=1, key=lambda record: record.vendor_name)
-    _merge_column_by_key(
-        sheet,
-        records,
-        column_index=2,
-        key=lambda record: (record.vendor_name, record.channel_name),
-    )
-
-
-def _merge_column_by_key(
-    sheet: Worksheet,
-    records: list[PriceRecord],
-    column_index: int,
-    key: Callable[[PriceRecord], Any],
-) -> None:
-    if not records:
-        return
-
-    group_start = DATA_START_ROW
-    previous_key = key(records[0])
-    for offset, record in enumerate(records[1:], start=DATA_START_ROW + 1):
-        current_key = key(record)
-        if current_key != previous_key:
-            _merge_if_needed(sheet, group_start, offset - 1, column_index)
-            group_start = offset
-            previous_key = current_key
-    _merge_if_needed(sheet, group_start, len(records) + DATA_START_ROW - 1, column_index)
-
-
-def _merge_if_needed(sheet: Worksheet, start_row: int, end_row: int, column_index: int) -> None:
-    if end_row <= start_row:
-        return
-    sheet.merge_cells(
-        start_row=start_row,
-        start_column=column_index,
-        end_row=end_row,
-        end_column=column_index,
-    )
-    sheet.cell(row=start_row, column=column_index).alignment = Alignment(
-        horizontal="center",
-        vertical="center",
-        wrap_text=True,
-    )
 
 
 def _apply_sheet_style(sheet: Worksheet, columns: list[str]) -> None:
