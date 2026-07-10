@@ -16,6 +16,29 @@ def parse_price(value: str) -> float | None:
     return float(match.group(0)) if match else None
 
 
+def infer_model_type(model_name: str, default: str = "多模态") -> str:
+    if default not in {"多模态", "生文"}:
+        return default
+    normalized = model_name.lower()
+    if any(marker in normalized for marker in ("embedding", "embed")) or "向量" in model_name:
+        return "向量"
+    if any(
+        marker in normalized
+        for marker in ("tts", "transcribe", "realtime-whisper", "realtime-translate")
+    ):
+        return "音频"
+    if "safeguard" in normalized or "gpt-3.5" in normalized:
+        return "生文"
+    if (
+        re.match(r"^o\d(?:\b|[- ])", normalized)
+        or "gpt-oss" in normalized
+        or "gpt oss" in normalized
+        or any(marker in normalized for marker in ("codex", "coder", "code"))
+    ):
+        return "编码推理"
+    return default
+
+
 def token_record(
     source: ChannelSource,
     context: RunContext,

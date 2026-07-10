@@ -115,3 +115,72 @@ def test_anthropic_anthropic_collector_suffixes_fast_mode_models(monkeypatch) ->
     }
     assert records_by_model["Claude Opus 4.8-fast"].input_token_price == 10.0
     assert records_by_model["Claude Opus 4.8-fast"].output_token_price == 50.0
+
+
+def test_anthropic_anthropic_collector_moves_future_start_date_out_of_model_name(
+    monkeypatch,
+) -> None:
+    html = """
+<html><body>
+  <table>
+    <thead><tr><th>Model</th><th>Input</th><th>Output</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Claude Sonnet 4.6 (starting September 1, 2026)</td>
+        <td>$3 / MTok</td><td>$15 / MTok</td>
+      </tr>
+    </tbody>
+  </table>
+</body></html>
+"""
+    monkeypatch.setattr(
+        "llm_pricing.collectors.anthropic_anthropic.fetch_text",
+        lambda url, timeout_seconds: html,
+    )
+    source = ChannelSource(
+        vendor_name="Anthropic",
+        default_currency="USD",
+        channel_name="anthropic",
+        website_url="https://docs.anthropic.com/en/docs/about-claude/pricing",
+        collector="anthropic_anthropic",
+    )
+    context = RunContext(update_time=datetime(2026, 6, 23, 9, 0, 0))
+
+    records = AnthropicAnthropicCollector().collect(source, context)
+
+    assert len(records) == 1
+    assert records[0].model_name == "Claude Sonnet 4.6"
+    assert records[0].bill_condition == "自2026-09-01起"
+    assert records[0].effective_date == "2026-09-01"
+
+
+def test_anthropic_anthropic_collector_moves_availability_out_of_model_name(
+    monkeypatch,
+) -> None:
+    html = """
+<html><body><table>
+  <tr><th>Model</th><th>Input</th><th>Output</th></tr>
+  <tr>
+    <td>Claude Mythos 5 ( limited availability )</td>
+    <td>$10 / MTok</td><td>$50 / MTok</td>
+  </tr>
+</table></body></html>
+"""
+    monkeypatch.setattr(
+        "llm_pricing.collectors.anthropic_anthropic.fetch_text",
+        lambda url, timeout_seconds: html,
+    )
+    source = ChannelSource(
+        vendor_name="Anthropic",
+        default_currency="USD",
+        channel_name="anthropic",
+        website_url="https://docs.anthropic.com/en/docs/about-claude/pricing",
+        collector="anthropic_anthropic",
+    )
+    context = RunContext(update_time=datetime(2026, 7, 10, 9, 0, 0))
+
+    records = AnthropicAnthropicCollector().collect(source, context)
+
+    assert len(records) == 1
+    assert records[0].model_name == "Claude Mythos 5"
+    assert records[0].bill_condition == "限量开放"

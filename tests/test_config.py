@@ -85,7 +85,7 @@ def test_load_sources_allows_channel_currency_override(tmp_path: Path) -> None:
     config_path.write_text(
         """
 brands:
-  - vendor_name: Volcengine
+  - vendor_name: volcengine
     default_currency: USD
     channels:
       - channel_name: volcengine
@@ -100,6 +100,95 @@ brands:
     sources = load_sources(config_path)
 
     assert sources[0].default_currency == "CNY"
+
+
+def test_load_sources_rejects_non_lowercase_channel_name(tmp_path: Path) -> None:
+    config_path = tmp_path / "pricing_sources.yaml"
+    config_path.write_text(
+        """
+brands:
+  - vendor_name: Google
+    default_currency: USD
+    channels:
+      - channel_name: VertexAI
+        website_url: https://cloud.google.com/vertex-ai/pricing
+        collector: google_vertexai
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="lowercase English"):
+        load_sources(config_path)
+
+
+def test_load_sources_rejects_duplicate_vendor_channel(tmp_path: Path) -> None:
+    config_path = tmp_path / "pricing_sources.yaml"
+    config_path.write_text(
+        """
+brands:
+  - vendor_name: OpenAI
+    default_currency: USD
+    channels:
+      - channel_name: openai
+        website_url: https://platform.openai.com/docs/pricing
+        collector: openai_openai
+      - channel_name: openai
+        website_url: https://platform.openai.com/docs/pricing
+        collector: openai_openai
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="duplicate vendor/channel"):
+        load_sources(config_path)
+
+
+def test_load_sources_rejects_currency_outside_requirement_enum(tmp_path: Path) -> None:
+    config_path = tmp_path / "pricing_sources.yaml"
+    config_path.write_text(
+        """
+brands:
+  - vendor_name: OpenAI
+    default_currency: EUR
+    channels:
+      - channel_name: openai
+        website_url: https://platform.openai.com/docs/pricing
+        collector: openai_openai
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="currency must be USD or CNY"):
+        load_sources(config_path)
+
+
+@pytest.mark.parametrize(
+    "url_field",
+    [
+        "website_url: pricing.example.com",
+        "website_url: https://pricing.example.com\n        price_urls: [file:///tmp/a]",
+    ],
+)
+def test_load_sources_rejects_non_http_pricing_url(
+    tmp_path: Path,
+    url_field: str,
+) -> None:
+    config_path = tmp_path / "pricing_sources.yaml"
+    config_path.write_text(
+        f"""
+brands:
+  - vendor_name: OpenAI
+    default_currency: USD
+    channels:
+      - channel_name: openai
+        {url_field}
+        collector: openai_openai
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="pricing URL must use http or https"):
+        load_sources(config_path)
 
 
 def test_registry_raises_for_unknown_collector() -> None:
@@ -136,7 +225,7 @@ def test_default_config_includes_domestic_llm_official_channels() -> None:
     sources = load_sources(Path("configs/pricing_sources.yaml"))
     vendor_channels = {(source.vendor_name, source.channel_name) for source in sources}
 
-    assert ("Volcengine", "volcengine") in vendor_channels
+    assert ("volcengine", "volcengine") in vendor_channels
     assert ("GLM", "glm") in vendor_channels
     assert ("Kimi", "kimi") in vendor_channels
     assert ("MiniMax", "minimax") in vendor_channels
@@ -190,6 +279,9 @@ def test_default_config_uses_user_confirmed_pricing_urls() -> None:
         source_by_vendor_channel[("MiniMax", "minimax")].website_url
         == "https://platform.minimaxi.com/docs/guides/pricing-paygo"
     )
+    assert source_by_vendor_channel[("MiniMax", "minimax")].price_urls == (
+        "https://platform.minimaxi.com/subscribe/token-plan?tab=api-enterprise",
+    )
     assert source_by_vendor_channel[("MiniMax", "minimax")].default_currency == "CNY"
     assert (
         source_by_vendor_channel[("DeepSeek", "deepseek")].website_url
@@ -197,10 +289,10 @@ def test_default_config_uses_user_confirmed_pricing_urls() -> None:
     )
     assert source_by_vendor_channel[("DeepSeek", "deepseek")].default_currency == "CNY"
     assert (
-        source_by_vendor_channel[("Volcengine", "volcengine")].website_url
+        source_by_vendor_channel[("volcengine", "volcengine")].website_url
         == "https://www.volcengine.com/pricing?tab=1&_vtm_=a441938.b105878.0_0.0_0.0.902_7636642794975266345&product=ark_bd"
     )
-    assert source_by_vendor_channel[("Volcengine", "volcengine")].default_currency == "CNY"
+    assert source_by_vendor_channel[("volcengine", "volcengine")].default_currency == "CNY"
     assert (
         source_by_vendor_channel[("Kling", "kling")].website_url
         == "https://kling.ai/dev/pricing"

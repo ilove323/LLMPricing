@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from llm_pricing.collectors.anthropic_anthropic import AnthropicAnthropicCollector
 from llm_pricing.collectors.anthropic_awsbedrock import AnthropicAwsBedrockCollector
-from llm_pricing.collectors.anthropic_azurefoundry import AnthropicAzureFoundryCollector
 from llm_pricing.collectors.anthropic_vertexai import AnthropicVertexAICollector
 from llm_pricing.collectors.base import Collector
 from llm_pricing.collectors.black_forest_labs_bfl import BlackForestLabsBFLCollector
@@ -13,6 +12,7 @@ from llm_pricing.collectors.google_google import GoogleGoogleCollector
 from llm_pricing.collectors.google_vertexai import GoogleVertexAICollector
 from llm_pricing.collectors.kimi_kimi import KimiKimiCollector
 from llm_pricing.collectors.kling_kling import KlingKlingCollector
+from llm_pricing.collectors.meta_awsbedrock import MetaAwsBedrockCollector
 from llm_pricing.collectors.midjourney_midjourney import MidjourneyMidjourneyCollector
 from llm_pricing.collectors.minimax_minimax import MiniMaxMiniMaxCollector
 from llm_pricing.collectors.mureka_mureka import MurekaMurekaCollector
@@ -39,7 +39,6 @@ def default_registry() -> CollectorRegistry:
         OpenAIAzureFoundryCollector(),
         OpenAIAwsBedrockCollector(),
         AnthropicAnthropicCollector(),
-        AnthropicAzureFoundryCollector(),
         AnthropicAwsBedrockCollector(),
         AnthropicVertexAICollector(),
         GoogleGoogleCollector(),
@@ -54,5 +53,6 @@ def default_registry() -> CollectorRegistry:
         MurekaMurekaCollector(),
         BlackForestLabsBFLCollector(),
         MidjourneyMidjourneyCollector(),
+        MetaAwsBedrockCollector(),
     ]
     return CollectorRegistry({collector.name: collector for collector in collectors})

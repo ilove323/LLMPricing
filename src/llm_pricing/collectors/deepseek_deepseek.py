@@ -39,6 +39,7 @@ def _parse_table(table: Tag, source: ChannelSource, context: RunContext) -> list
                 source,
                 context,
                 model_name=model_name,
+                model_type="编码推理",
                 bill_condition="default",
                 input_token_price=_at(input_prices, index),
                 cache_read_price=_at(cache_read_prices, index),

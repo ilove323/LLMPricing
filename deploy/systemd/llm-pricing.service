@@ -1,0 +1,15 @@
+[Unit]
+Description=Collect official model pricing into Excel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/llm-pricing
+Environment=LLM_PRICING_PROJECT_DIR=/opt/llm-pricing
+Environment=LLM_PRICING_WORKERS=10
+ExecStart=/opt/llm-pricing/scripts/collect_prices.sh
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 from bs4.element import Tag
@@ -9,34 +11,102 @@ from llm_pricing.collectors.common import clean_text, parse_price, token_record
 from llm_pricing.http import fetch_text
 from llm_pricing.models import PRICE_VALUE_FIELDS, ChannelSource, PriceRecord, RunContext
 
-DETAIL_PATHS = [
-    "chat-k27-code",
-    "chat-k26",
-    "chat-k25",
-    "chat-v1",
-]
-
 
 class KimiKimiCollector:
     name = "kimi_kimi"
 
     def collect(self, source: ChannelSource, context: RunContext) -> list[PriceRecord]:
         records: list[PriceRecord] = []
-        for url in _pricing_urls(source.website_url):
-            try:
-                html = fetch_text(url, context.timeout_seconds)
-            except Exception:
+        html_by_url = _pricing_pages(source, context)
+        batch_pages: list[tuple[str, str]] = []
+        for url, html in html_by_url.items():
+            if url.rstrip("/").endswith("/pricing/batch"):
+                batch_pages.append((url, html))
                 continue
-            records.extend(_parse_html(html, source, context))
+            page_source = replace(source, website_url=url)
+            records.extend(_parse_html(html, page_source, context))
+        standard_records = [record for record in records if _has_price(record)]
+        for url, html in batch_pages:
+            records.extend(_batch_records(html, url, standard_records))
         records = [record for record in records if _has_price(record)]
         return _dedupe(records)
 
 
-def _pricing_urls(base_url: str) -> list[str]:
+def _pricing_pages(source: ChannelSource, context: RunContext) -> dict[str, str]:
+    base_url = source.website_url
+    pages: dict[str, str] = {}
+    base_html = _fetch_required(base_url, context)
+    if base_html:
+        pages[base_url] = base_html
+
+    index_url = _documentation_index_url(base_url)
+    index_text = _fetch_required(index_url, context)
+    urls = [*source.price_urls, *_discover_pricing_urls(base_url, base_html, index_text)]
+    for url in urls:
+        if url in pages:
+            continue
+        pages[url] = _fetch_required(url, context)
+    return pages
+
+
+def _fetch_required(url: str, context: RunContext) -> str:
+    try:
+        return fetch_text(url, context.timeout_seconds)
+    except Exception as exc:
+        raise RuntimeError(f"Kimi pricing page fetch failed: {url}") from exc
+
+
+def _documentation_index_url(base_url: str) -> str:
+    parts = urlparse(base_url)
+    return f"{parts.scheme}://{parts.netloc}/docs/llms.txt"
+
+
+def _discover_pricing_urls(base_url: str, *documents: str) -> list[str]:
     urls = [base_url]
-    prefix = base_url.rsplit("/", 1)[0]
-    urls.extend(f"{prefix}/{path}" for path in DETAIL_PATHS)
+    pattern = re.compile(r"https?://[^\s)\"']+/docs/pricing/[^\s)\"']+")
+    for document in documents:
+        for raw_url in pattern.findall(document):
+            normalized = raw_url.rstrip(".,;")
+            if normalized.endswith(".md"):
+                normalized = normalized[:-3]
+            if normalized not in urls:
+                urls.append(normalized)
+        soup = BeautifulSoup(document, "html.parser")
+        for link in soup.find_all("a", href=True):
+            resolved = urljoin(base_url, str(link.get("href"))).removesuffix(".md")
+            if "/docs/pricing/" in resolved and resolved not in urls:
+                urls.append(resolved)
     return urls
+
+
+def _batch_records(
+    html: str,
+    website_url: str,
+    standard_records: list[PriceRecord],
+) -> list[PriceRecord]:
+    text = clean_text(BeautifulSoup(html, "html.parser").get_text(" ", strip=True))
+    factor_match = re.search(r"标准模型价格的\s*(\d+(?:\.\d+)?)%", text)
+    if factor_match is None:
+        return []
+    factor = float(factor_match.group(1)) / 100
+    supported_models = {
+        model.lower()
+        for model in re.findall(r"\b(?:kimi|moonshot)-[a-z0-9.-]+\b", text, flags=re.I)
+    }
+    records: list[PriceRecord] = []
+    for record in standard_records:
+        if record.model_name.lower() not in supported_models:
+            continue
+        updates: dict[str, object] = {
+            "traffic_type": "batch",
+            "website_url": website_url,
+        }
+        for field_name in PRICE_VALUE_FIELDS:
+            price = getattr(record, field_name)
+            if price is not None:
+                updates[field_name] = round(price * factor, 10)
+        records.append(record.model_copy(update=updates))
+    return records
 
 
 def _parse_html(html: str, source: ChannelSource, context: RunContext) -> list[PriceRecord]:

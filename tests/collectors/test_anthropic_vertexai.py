@@ -22,6 +22,11 @@ GOOGLE_CLOUD_CLAUDE_HTML = """
       </td>
       <td>输入：$3.00 输出：$15.00 5 分钟缓存写入：$3.75 1 小时缓存写入：$6.00 缓存命中：$0.30</td>
     </tr>
+    <tr>
+      <td>Claude Opus 4（已弃用）</td>
+      <td>输入：$15.00 输出：$75.00</td>
+      <td>-</td>
+    </tr>
   </table>
 </body></html>
 """
@@ -38,19 +43,19 @@ def test_anthropic_vertexai_collector_parses_claude_tables(monkeypatch) -> None:
         record
         for record in records
         if record.traffic_type == "standard"
-        and record.bill_condition == "global_le_200k_input_tokens"
+        and record.bill_condition == "全球; 输入tokens<=200k"
     )
     le_batch = next(
         record
         for record in records
         if record.traffic_type == "batch"
-        and record.bill_condition == "global_le_200k_input_tokens"
+        and record.bill_condition == "全球; 输入tokens<=200k"
     )
     gt_standard = next(
         record
         for record in records
         if record.traffic_type == "standard"
-        and record.bill_condition == "global_gt_200k_input_tokens"
+        and record.bill_condition == "全球; 输入tokens>200k"
     )
 
     assert le_standard.channel_name == "vertexai"
@@ -59,14 +64,18 @@ def test_anthropic_vertexai_collector_parses_claude_tables(monkeypatch) -> None:
     assert le_standard.output_token_price == 15.0
     assert le_standard.cache_creation_5m_price == 3.75
     assert le_standard.cache_creation_1h_price == 6.0
+    assert le_standard.cache_creation_price is None
     assert le_standard.cache_read_price == 0.3
     assert le_batch.input_token_price == 1.5
     assert le_batch.output_token_price == 7.5
     assert le_batch.cache_creation_5m_price == 1.88
     assert le_batch.cache_creation_1h_price == 3.0
+    assert le_batch.cache_creation_price is None
     assert le_batch.cache_read_price == 0.15
     assert gt_standard.input_token_price == 3.0
     assert gt_standard.output_token_price == 15.0
+    deprecated = next(record for record in records if record.model_name == "Claude Opus 4")
+    assert deprecated.bill_condition == "全球; 输入tokens<=200k; 已弃用"
 
 
 def _source() -> ChannelSource:

@@ -1,129 +1,56 @@
 # 大模型官方价格采集器设计文档
 
-## 目标
+> 状态：当前实现设计，2026-07-10 校验。
+>
+> 需求依据：`大模型官方价格采集需求.docx`、`大模型官方价格数据POC.xlsx`，以及用户在
+> 实施阶段确认的覆盖规则。配置中的实际 URL 是价格源唯一准确信息。
 
-本项目建设一个配置驱动的大模型官方价格采集工具。工具在每次运行时读取品牌、渠道和价格网页配置，实时采集官方价格，规范化为统一字段，并直接生成 Excel 文件。
+## 1. 目标与边界
 
-第一版明确不建设数据库、不提供查询 API、不提供管理后台。每次运行的 Excel 是一次完整价格快照，适合人工查看、归档、上传或交给下游系统处理。
+系统从各品牌、各渠道的官方定价来源采集价格，统一为 `PriceRecord`，校验后直接生成一个
+Excel 文件。
 
-## 需求摘要
+明确边界：
 
-### 功能需求
+- 不使用数据库。
+- 不提供查询 API、管理后台或网页界面。
+- 运行时不启动 Chrome，不依赖 Playwright、Selenium 或图形桌面。
+- 不做汇率换算，不臆造价格、倍率或生效日期。
+- 一个品牌的一个渠道使用独立 collector；公共模块只提供 HTTP、解析、校验、历史合并和
+  Excel 导出能力。
+- 品牌、渠道、主定价页和补充定价页全部维护在 YAML 配置中。
 
-- 覆盖国外和国内主流大模型品牌，包括 GPT、Claude、Gemini、Veo、Doubao、Kling、GLM、Kimi、MiniMax 等系列。
-- 同一模型在不同渠道价格不同时分行记录，例如 Anthropic 直连、AWS Bedrock、Vertex AI、Azure 等。
-- 同一模型在不同流量类型价格不同时分行记录，流量类型包括 `standard`、`priority`、`batch`。
-- 同一模型存在阶梯计费时，不同阶梯分行记录，`bill_condition` 写明条件；无阶梯时填 `default`。
-- 品牌、渠道、价格网页地址维护在专门配置文件中，代码中不硬编码官网价格 URL。
-- 输出 Excel 使用 Word 需求中的字段集合和字段顺序。
-- 输出 Excel 中 `vendor_name` 和 `channel_name` 每行都写完整值，不合并单元格，方便筛选。
-- 查询分页 API 时，从第一版开始实现分页采集，不能假设单页包含全部结果。
-
-### 非功能需求
-
-- 可维护性：新增品牌或渠道时，优先改配置和新增“品牌 + 渠道”级 collector，不修改公共流程。
-- 可追溯性：每行数据保留 `website_url`、`effective_date`、`update_time`。
-- 可验证性：输出前进行字段必填、枚举和价格字段校验。
-- 可扩展性：支持 HTML 静态页、文档页、JSON API、分页 API 和必要时的浏览器渲染采集。
-- 运行方式：本地 CLI 执行，适合手动运行或被定时任务调用。
-
-## 推荐方案
-
-采用 Python CLI + YAML 配置 + “品牌 + 渠道”级插件式采集器 + Excel 导出器。
-
-该方案把变化快的价格网页 URL 放在 `configs/pricing_sources.yaml`，把每个品牌的每个渠道解析逻辑放在独立 collector 中，把字段校验、排序和 Excel 样式作为公共能力复用。即使同一个品牌有多个渠道，也不共用一个品牌级 collector；公共代码只沉淀为解析工具、分页工具和导出工具。
-
-不采用数据库，因为用户已明确要求“当场查询完就落 Excel”。不采用管理后台，因为第一版核心目标是采集和交付 Excel 快照。
-
-## 备选方案与取舍
-
-### 方案一：单脚本采集
-
-一个 Python 文件完成配置读取、网页请求、解析、清洗和 Excel 生成。
-
-- 优点：实现最快，文件少。
-- 缺点：品牌和渠道增多后逻辑会堆叠，测试困难，后续维护成本高。
-- 结论：不推荐作为项目结构，只适合临时验证。
-
-### 方案二：配置驱动的插件式采集器
-
-配置文件维护品牌、渠道和价格网页；每个品牌的每个渠道使用独立 collector；公共模块负责校验和 Excel 导出。
-
-- 优点：边界清楚，方便新增品牌，适合官网页面格式差异大的价格采集场景。
-- 缺点：初始文件数量比单脚本多。
-- 结论：推荐作为第一版架构。
-
-### 方案三：全量 Playwright 浏览器采集
-
-所有价格网页都通过浏览器打开后解析 DOM。
-
-- 优点：适合强 JavaScript 渲染页面。
-- 缺点：运行慢、部署依赖重、页面结构变化时更脆弱。
-- 结论：不作为默认方案，只作为特定品牌 + 渠道 collector 内部的 fallback 实现方式。
-
-## 系统架构
+## 2. 总体架构
 
 ```mermaid
 flowchart LR
-  A["configs/pricing_sources.yaml"] --> B["CLI 命令"]
-  B --> C["配置读取与校验"]
-  C --> D["Collector Registry"]
-  D --> E["品牌 + 渠道 Collector"]
-  E --> F["标准价格行 PriceRecord"]
-  F --> G["字段校验与排序"]
-  G --> H["Excel 导出器"]
-  H --> I["每行完整写入 vendor_name / channel_name"]
-  I --> J["output/llm_pricing_YYYY-MM-DD_HHMMSS.xlsx"]
+  A[pricing_sources.yaml] --> B[Typer CLI]
+  B --> C[配置校验和渠道筛选]
+  C --> D[线程池并发调度]
+  D --> E[品牌+渠道 Collector]
+  E --> F[PriceRecord 列表]
+  F --> G[历史合并]
+  G --> H[数据质量校验]
+  H --> I[模型家族分类]
+  I --> J[单个 Excel 宽表导出]
 ```
 
-## 目录结构
+主要模块：
 
-```text
-LLMPricing/
-  configs/
-    pricing_sources.yaml
-  docs/
-    superpowers/
-      specs/
-        2026-06-23-llm-pricing-collector-design.md
-  src/
-    llm_pricing/
-      __init__.py
-      cli.py
-      config.py
-      models.py
-      validate.py
-      collectors/
-        __init__.py
-        base.py
-        openai_openai.py
-        openai_azure.py
-        anthropic_anthropic.py
-        anthropic_aws.py
-        google_vertexai.py
-        google_google.py
-        volcengine_doubao.py
-      parsers/
-        __init__.py
-        money.py
-        conditions.py
-      export/
-        __init__.py
-        excel.py
-  tests/
-    test_config.py
-    test_validate.py
-    test_excel_export.py
-    collectors/
-      test_openai_openai.py
-      test_anthropic_anthropic.py
-```
+| 模块 | 职责 |
+| --- | --- |
+| `config.py` | 读取 YAML，校验品牌/渠道、URL、币种和 collector 命名 |
+| `cli.py` | 参数解析、并发调度、失败汇总、历史输入、导出入口 |
+| `http.py` | 统一 HTTP 客户端、重试和分页辅助能力 |
+| `collectors/` | 各品牌/渠道官方页面或 API 的独立解析实现 |
+| `models.py` | 31 列宽表、枚举、价格字段和身份字段定义 |
+| `validate.py` | 必填、枚举、格式、价格字段和唯一性校验 |
+| `export/excel.py` | 历史合并、家族分类、POC 指标和 Excel 样式 |
+| `scripts/collect_prices.sh` | Linux 防重入、临时文件和原子替换 |
 
-## 配置文件设计
+## 3. 配置设计
 
-配置文件路径固定为 `configs/pricing_sources.yaml`，允许 CLI 通过参数覆盖。
-
-示例：
+配置文件是 `configs/pricing_sources.yaml`：
 
 ```yaml
 brands:
@@ -132,53 +59,82 @@ brands:
     channels:
       - channel_name: openai
         website_url: https://platform.openai.com/docs/pricing
-        collector: openai
-        enabled: true
-
-      - channel_name: azure
-        website_url: https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/
-        collector: azure_openai
-        enabled: true
-
-  - vendor_name: Anthropic
-    default_currency: USD
-    channels:
-      - channel_name: anthropic
-        website_url: https://docs.anthropic.com/en/docs/about-claude/pricing
-        collector: anthropic
-        enabled: true
-
-      - channel_name: aws
-        website_url: https://aws.amazon.com/bedrock/pricing/
-        collector: aws_bedrock
-        enabled: true
-
-  - vendor_name: Google
-    default_currency: USD
-    channels:
-      - channel_name: vertexai
-        website_url: https://cloud.google.com/vertex-ai/generative-ai/pricing
-        collector: google_vertexai
-        enabled: true
-
-      - channel_name: google
-        website_url: https://ai.google.dev/gemini-api/docs/pricing?hl=zh-cn
-        collector: google_google
+        price_urls: []
+        collector: openai_openai
+        currency: USD
         enabled: true
 ```
 
-配置规则：
+约束：
 
-- `vendor_name`：品牌名称，写入 Excel 的 `vendor_name`。
-- `default_currency`：品牌默认货币，国外模型通常为 `USD`，国内模型通常为 `CNY`。
-- `channel_name`：渠道名称，使用小写英文，例如 `openai`、`anthropic`、`aws`、`vertexai`、`google`、`azure`。
-- `website_url`：官方价格页面或官方价格 API 地址。
-- `collector`：采集器名称，由 Collector Registry 映射到具体实现。
-- `enabled`：是否启用该渠道采集。
+- `channel_name` 必须匹配 `[a-z][a-z0-9_]*`。
+- 一个 `vendor_name/channel_name` 只能出现一次。
+- `collector` 必须以规范化后的品牌名开头，例如 `Black Forest Labs` 对应
+  `black_forest_labs_`。
+- `website_url` 和 `price_urls` 必须是有效的 HTTP(S) 官方定价地址。
+- 币种只允许 `USD`、`CNY`，渠道级 `currency` 可以覆盖品牌默认值。
+- `price_urls` 用于同一渠道存在多个价格页的情况，不允许把其他渠道页面作为补充页。
 
-## 标准数据模型
+当前有 19 个启用的品牌/渠道组合，每个组合在 registry 中都有专属 collector：
 
-每个品牌 + 渠道 collector 统一输出 `PriceRecord`，字段与需求文档保持一致。
+| 品牌 | 渠道 | Collector |
+| --- | --- | --- |
+| OpenAI | `openai` | `openai_openai` |
+| OpenAI | `azure` | `openai_azurefoundry` |
+| OpenAI | `aws` | `openai_awsbedrock` |
+| Anthropic | `anthropic` | `anthropic_anthropic` |
+| Anthropic | `aws` | `anthropic_awsbedrock` |
+| Anthropic | `vertexai` | `anthropic_vertexai` |
+| Google | `google` | `google_google` |
+| Google | `vertexai` | `google_vertexai` |
+| MiniMax | `minimax` | `minimax_minimax` |
+| GLM | `glm` | `glm_glm` |
+| Kimi | `kimi` | `kimi_kimi` |
+| DeepSeek | `deepseek` | `deepseek_deepseek` |
+| DeepSeek | `aws` | `deepseek_awsbedrock` |
+| volcengine | `volcengine` | `volcengine_volcengine` |
+| Kling | `kling` | `kling_kling` |
+| Mureka | `mureka` | `mureka_mureka` |
+| Black Forest Labs | `bfl` | `black_forest_labs_bfl` |
+| Midjourney | `midjourney` | `midjourney_midjourney` |
+| Meta | `aws` | `meta_awsbedrock` |
+
+Anthropic 不配置 Azure 渠道；Google 直连 Gemini API 使用 `google`，Google Cloud 使用
+`vertexai`。项目中不存在 `aistudio`、`AISTDIO`、`BytePlus` 渠道。
+
+## 4. Collector 设计
+
+每个 collector 实现相同接口：
+
+```python
+class Collector:
+    name: str
+
+    def collect(
+        self,
+        source: ChannelSource,
+        context: RunContext,
+    ) -> list[PriceRecord]:
+        ...
+```
+
+职责边界：
+
+- collector 只解析自己品牌和渠道的官方来源。
+- HTML、官方 JSON、匿名价格 API、前端引用的官方数据 chunk 均可作为来源。
+- 解析结果必须保留来源单位和来源币种。
+- 同一模型的不同阶梯、区域、部署类型和流量类型分别输出一行。
+- `bill_condition` 输出人类可读条件，不暴露网页内部 key。
+- API 有分页时必须沿 `next`、游标或官方结束标记循环，并设置最大页数保护。
+- collector 返回空列表视为失败，不能生成看似完整的空渠道结果。
+
+多个品牌的 AWS collector 可以复用 AWS Bedrock 解析基类，但配置入口、registry 实例和模型
+过滤规则仍按品牌隔离。这满足“每个品牌的每个渠道单独 collector”，同时避免复制公共分页和
+价格 JSON 解析代码。
+
+## 5. 数据模型
+
+所有明细页固定使用 31 列：
 
 ```text
 vendor_name
@@ -207,269 +163,164 @@ website_url
 effective_date
 update_time
 is_history
+music_count_price
+subscription_month_price
+call_count_price
+image_megapixel_price
+music_duration_price
 ```
 
-字段规则：
+前 26 列与 POC `样本示例` 顺序一致；后 5 列用于 Word 允许自定义但原样例没有价格承载列的
+音乐、订阅、调用、百万像素和 30 秒音乐计费。
 
-- 必填字段不能为空：`vendor_name`、`channel_name`、`model_name`、`model_type`、`bill_type`、`bill_condition`、`traffic_type`、`currency`、`website_url`、`effective_date`、`update_time`、`is_history`。
-- 不适用的价格字段留空，不填 `0`。
-- 无阶梯计费时 `bill_condition` 填 `default`。
-- 默认流量类型为 `standard`。
-- 第一版不落库，因此默认 `is_history` 为 `0`。
-- `effective_date` 优先从官网解析；无法解析时使用运行日期，并在日志中记录。
-- `update_time` 使用当前运行时间，格式为 `yyyy-MM-dd HH:mm:ss`。
+### 5.1 模型类型
 
-## 采集器设计
+支持：`生文`、`生图`、`视频`、`音频`、`多模态`、`编码推理`、`音乐`、`积分`、
+`微调`、`向量`。Word 已列出的类型优先使用，新增类型只在模型能力确实超出原枚举时使用。
 
-所有采集器实现同一个接口。collector 的粒度固定为“品牌 + 渠道”，例如 `openai_openai`、`openai_azure`、`anthropic_anthropic`、`anthropic_aws`、`google_vertexai`。不设置品牌级 collector，也不设置跨品牌通用 collector 作为正式采集入口。
+### 5.2 计费方式与价格字段
 
-```python
-class Collector:
-    name: str
+`bill_type` 与可填写价格字段是一一约束关系：
 
-    def collect(self, source: ChannelSource, run_context: RunContext) -> list[PriceRecord]:
-        ...
-```
+| bill_type | 允许价格字段 |
+| --- | --- |
+| `按输入输出tokens(百万)` | token、缓存、音频输入 token 字段 |
+| `按视频生成时长(秒)` | `video_duration_price` |
+| `按视频生成条数(条)` | `video_count_price` |
+| `按图片生成数量(张)` | `image_gen_price` |
+| `按图片像素数量(百万像素)` | `image_megapixel_price` |
+| `按输入字符长度(万)` | `char_input_price` |
+| `按音频生成时长(分钟/时)` | `audio_duration_price` |
+| `按音乐生成数量(首)` | `music_count_price` |
+| `按音乐生成时长(30秒)` | `music_duration_price` |
+| 歌词、音色、训练、音频处理、调用次数 | `call_count_price` |
+| `按订阅价格(月)` | `subscription_month_price` |
+| `按生成消耗积分(个)` | `credits_unit_price` |
 
-公共流程负责：
+每行必须至少有一个适用价格字段；其他价格字段必须为空。官网明确免费时允许数值 `0`，
+不适用时必须为 `None`，导出为 Excel 空单元格。
 
-- 读取配置。
-- 过滤 `enabled: false` 的渠道。
-- 根据 `collector` 找到采集器。
-- 调用采集器返回标准价格行。
-- 补齐公共字段，例如 `vendor_name`、`channel_name`、`website_url`、`currency`、`update_time`。
-- 校验并排序。
-- 导出 Excel。
+### 5.3 流量、币种和单位
 
-采集器负责：
+- `traffic_type` 支持 `standard`、`priority`、`batch`、`flex`。
+- `flex` 表示官网明确提供的灵活/弹性档位，不是公式换算。
+- 不把 Word 示例中的 `priority=1.8x`、`batch=0.5x` 当通用规则；只采集官网明确价格。
+- 官网 USD 就写 USD，官网 CNY 就写 CNY，不按品牌国别强制覆盖。
+- 音频分钟/小时、音乐 30 秒、图片百万像素均保持官网单位，不做隐式换算。
 
-- 请求官方价格网页或官方 API。
-- 解析模型、计费方式、价格、阶梯条件、流量类型和生效日期。
-- 将不同渠道、不同阶梯、不同流量类型拆为多条 `PriceRecord`。
-- 对分页 API 完整翻页采集。
+## 6. 历史版本设计
 
-共享逻辑允许放在公共工具模块中，例如 HTTP 请求、分页循环、HTML 表格抽取、金额解析、日期解析和条件解析。但这些共享模块不能替代品牌 + 渠道 collector；配置文件中的 `collector` 必须始终指向一个具体品牌 + 渠道 collector。
+CLI 可选读取上一份由本项目导出的 Excel：
 
-## 分页 API 规则
+1. 无上一份：所有当前记录写 `is_history=0`。
+2. 同一身份同价：当前行继续为 `0`，沿用旧 `effective_date`。
+3. 同一身份调价：旧行改为 `1`，新行写 `0`。
+4. 上一份存在、本次消失：旧行写 `1`。
+5. 既有历史行去重后继续保留。
 
-任何 API 型采集器必须从第一版开始实现分页循环。
+身份字段为 `vendor_name`、`channel_name`、`model_name`、`model_type`、`bill_type`、
+`bill_condition`、`traffic_type`、`currency`。全部价格值构成价格签名。
 
-通用约束：
+官网明确提供生效日期时优先使用；官网未提供时，首次发现日作为生效日期。持续传入上一份
+Excel 后，未调价记录会沿用首次发现日，不会每次重置。
 
-- 不能只请求第一页后结束。
-- 不能依赖“当前结果数量少于 page_size”作为唯一终止条件，除非该 API 明确这样定义。
-- 优先使用官方返回的 `next_page_token`、`next`、`cursor`、`has_more` 或分页链接。
-- 每次请求记录页码、游标和返回条数，方便排查漏采。
-- 设置最大页数保护，避免接口异常导致无限循环。
+## 7. 模型家族与 Excel
 
-伪代码：
+Excel 始终是一个文件，不按计费方式拆文件或拆页。工作表包括：
 
-```text
-cursor = None
-page_number = 1
+- `数据POC方案`
+- `核心字段`
+- `样本示例`，仅包含 Gemini 系列全部渠道记录
+- `全量数据`
+- 每个业界通用模型家族一个工作表
 
-while True:
-  response = request_page(cursor=cursor, page_number=page_number)
-  records += parse_response(response)
+家族识别优先级：模型产品名高于厂商兜底。典型结果包括 `GPT系列`、`o系列`、
+`sora系列`、`gpt-image系列`、`claude系列`、`gemini系列`、`veo系列`、`imagen系列`、
+`glm系列`、`deepseek系列`、`kimi系列`、`minimax系列`、`kling系列`、`mureka系列`、
+`flux系列`、`llama系列`。
 
-  next_cursor = extract_next_cursor(response)
-  if no_next_page(response, next_cursor):
-    break
+规则示例：
 
-  cursor = next_cursor
-  page_number += 1
-```
+- Mureka/Kling 按自己的产品家族分类，不因通用名称进入 GPT。
+- Google 的 Veo、Imagen、Gemma、Lyria 不进入 Gemini。
+- OpenAI 的 Sora、gpt-image、o 系列不进入 GPT；带 `gpt-` 前缀的 realtime/whisper 仍为 GPT。
+- Anthropic Fast Mode 在模型名后追加 `-fast`，避免同名不同价。
 
-## Excel 导出设计
+所有价格页使用相同 31 列宽表，不适用列留空。第 1 行标题、第 2 行字段、第 3 行说明、
+第 4 行数据；不合并单元格，每行重复写品牌和渠道。长内容换行，列宽按内容上限调整，
+冻结 `A4`，筛选覆盖完整表格。
 
-Excel 文件默认输出到 `output/llm_pricing_YYYY-MM-DD_HHMMSS.xlsx`。
+## 8. 并发和失败语义
 
-### 工作表
+CLI 默认 `workers=10`，用 `ThreadPoolExecutor` 按渠道并发。`workers=1` 时走串行路径。
 
-第一版只生成一个工作表：`pricing`。
+默认：
 
-表头顺序严格按标准数据模型字段顺序输出。
+- 收集所有失败后退出非零。
+- 有任何失败就不导出 Excel。
+- `--fail-fast` 可在首个失败时终止调度。
+- `--allow-partial` 仅用于排障，允许导出成功渠道，但进程仍退出非零。
 
-### 排序规则
+这种语义防止部分结果覆盖稳定文件。生产脚本另用临时文件和原子 `mv`，即使采集失败也保留
+上一份完整 Excel。
 
-导出前按以下字段排序：
+## 9. 自动化运行
 
-```text
-vendor_name -> channel_name -> model_type -> model_name -> traffic_type -> bill_condition
-```
+`scripts/collect_prices.sh`：
 
-排序用于提升浏览和筛选体验，不作为合并单元格前置条件。
+- 检查 `.venv/bin/llm-pricing` 和 `flock`。
+- 校验并发参数为正整数。
+- 通过锁文件防止定时任务重叠。
+- 如稳定 Excel 存在则传入 `--previous-excel`。
+- 临时文件采集成功后原子替换稳定文件。
 
-### 单元格填充规则
+systemd timer 每天执行四次并启用 `Persistent=true`，满足 T+1 全量更新，并将新模型/调价的
+自动发现窗口缩短到最多一个调度周期。实际生产可根据官网限流和同步 SLA 调整频率。
 
-- `vendor_name`：每条价格记录都写完整品牌名。
-- `channel_name`：每条价格记录都写完整渠道名。
-- 表头第 1 行为字段名，第 2 行为字段说明，数据从第 3 行开始。
-- 不合并明细单元格，确保 Excel 筛选、复制和二次处理时每一行信息完整。
+## 10. 质量门禁和测试
 
-示例：
+配置门禁：结构、渠道小写、URL、币种、重复品牌/渠道、collector 品牌前缀。
 
-```text
-OpenAI   openai     gpt-4.1       standard   default
-OpenAI   openai     gpt-4.1-mini  standard   default
-OpenAI   azure      gpt-4.1       standard   default
-OpenAI   azure      gpt-4.1-mini  standard   default
-Claude   anthropic  claude-sonnet standard   default
-Claude   aws        claude-sonnet standard   default
-```
+记录门禁：必填字段、日期格式、URL、枚举、非负有限价格、计费方式与价格字段匹配、活跃
+价格身份唯一、历史版本去重。
 
-### 样式规则
+测试分层：
 
-- 表头加粗，使用浅色底纹。
-- 冻结首行。
-- 开启筛选。
-- 价格字段使用数字格式，空值保持空白。
-- 日期字段保持文本格式，避免 Excel 自动改写日期。
-- 所有列根据内容设置合理宽度，长 URL 可以换行。
+- collector fixture 测试覆盖各页面结构和关键模型。
+- 公共测试覆盖配置、并发、HTTP、历史、家族分类、Excel 格式和部署资产。
+- 真实全量采集用于发布前集成验证，不作为离线单元测试依赖。
+- 最终 Excel 进行结构扫描和逐工作表可视检查。
 
-## 命令行设计
-
-第一版提供一个主命令：
+验收命令：
 
 ```bash
-llm-pricing collect \
+.venv/bin/pytest -q
+.venv/bin/ruff check src tests
+bash -n scripts/collect_prices.sh
+.venv/bin/llm-pricing collect \
   --config configs/pricing_sources.yaml \
-  --output output/llm_pricing_2026-06-23_090000.xlsx
+  --output output/llm_pricing.xlsx \
+  --workers 10
 ```
 
-参数：
+## 11. 架构决策
 
-- `--config`：配置文件路径，默认 `configs/pricing_sources.yaml`。
-- `--output`：输出 Excel 路径；不传时自动生成时间戳文件名。
-- `--only-vendor`：只采集指定品牌，便于调试。
-- `--only-channel`：只采集指定渠道，便于调试。
-- `--fail-fast`：某个渠道失败时立即退出；默认继续采集其他渠道并在最后汇总失败。
+### ADR-001：不落库
 
-## 错误处理
+状态：已实施。每次采集在内存中规范化，直接导出 Excel；跨次历史由上一份 Excel 提供。
 
-- 配置文件缺失或结构错误：直接失败并输出具体字段路径。
-- 未注册 collector：直接失败并提示 collector 名称。
-- 单个渠道采集失败：默认记录错误并继续其他渠道；最终退出码为非零。
-- 必填字段缺失：记录具体品牌、渠道、模型和字段名。
-- 价格字段全为空：记录为校验失败，因为每条价格行至少需要一个适用价格字段。
-- Excel 写入异常：导出失败，避免生成结构错误的文件。
+### ADR-002：配置保存品牌、渠道和全部价格页
 
-## 日志设计
+状态：已实施。URL 变更不需要修改公共流程；collector 仍负责适配页面结构。
 
-日志输出到控制台，后续可增加文件日志。
+### ADR-003：品牌+渠道级 Collector
 
-每次运行记录：
+状态：已实施。正式入口不使用品牌级通用 collector；共享代码只作为基类或解析工具。
 
-- 使用的配置文件路径。
-- 启用的品牌和渠道数量。
-- 每个渠道的开始时间、结束时间、采集行数。
-- 分页 API 的页码、游标和每页记录数。
-- 字段校验失败详情。
-- 最终 Excel 输出路径。
+### ADR-004：单 Excel、模型家族宽表
 
-## 测试策略
+状态：已实施。所有计费方式保留在同一模型家族页，通过 `bill_type` 和相应价格字段区分。
 
-第一版测试重点覆盖公共逻辑，不依赖真实官网网络。
+### ADR-005：终端 HTTP 采集
 
-- 配置测试：校验合法配置、缺失字段、禁用渠道、未知 collector。
-- 数据模型测试：校验必填字段、枚举、价格字段空值规则。
-- Excel 导出测试：校验列顺序、空价格字段保持空白、`vendor_name` 和 `channel_name` 每行完整填充。
-- 分页采集测试：用假 API 响应验证多页、空页、异常页和最大页数保护。
-- Collector 单元测试：用保存的 HTML/API fixture 验证解析结果。
-
-真实官网请求作为手动集成测试或定时冒烟测试，不作为普通单元测试的硬依赖。
-
-## 版本历史取舍
-
-需求文档包含历史价格管理字段 `is_history`。由于第一版不落库，工具无法自动知道上一版价格是否已失效。
-
-第一版处理方式：
-
-- 每次采集生成当前快照。
-- 所有新采集行默认 `is_history = 0`。
-- 用户通过保留历史 Excel 文件完成文件级归档。
-
-后续增强方式：
-
-- 增加 `--compare previous.xlsx` 参数。
-- 读取上一版 Excel，与本次采集结果按品牌、渠道、模型、计费方式、阶梯、流量类型做差异比较。
-- 价格变化时，在新 Excel 中保留旧行并标记 `is_history = 1`，新行标记 `is_history = 0`。
-
-该增强不进入第一版范围，但当前字段设计和 Excel 结构会为它保留扩展空间。
-
-## 关键架构决策
-
-### ADR-001：不使用数据库，直接生成 Excel
-
-状态：已接受。
-
-背景：用户明确要求“也不要落库，我当场查询完就落 Excel 里”。
-
-决策：第一版不引入数据库。运行时采集官方价格，内存中生成标准价格行，校验后直接写入 Excel。
-
-后果：
-
-- 正面：实现轻量，部署简单，符合实际交付方式。
-- 负面：无法天然支持跨次运行的历史价格自动管理。
-- 缓解：通过输出文件归档和后续 `--compare previous.xlsx` 增强补足历史能力。
-
-### ADR-002：品牌与渠道价格网页配置化
-
-状态：已接受。
-
-背景：不同品牌可能有多个渠道，同一渠道价格网页也可能变化。用户要求品牌和渠道的价格网页维护在配置文件里。
-
-决策：使用 `configs/pricing_sources.yaml` 维护品牌、渠道、价格网页、collector 和启用状态。
-
-后果：
-
-- 正面：新增或修改价格网页时无需改公共流程代码。
-- 负面：配置错误会直接影响采集结果。
-- 缓解：启动时做配置结构校验，并在日志中输出启用的品牌、渠道和 URL。
-
-### ADR-003：使用品牌 + 渠道级插件式 Collector
-
-状态：已接受。
-
-背景：不同官网价格页结构差异很大；同一品牌在不同渠道的模型命名、价格单位、分页方式和计费规则也可能不同。用户明确要求每个品牌的每个渠道都有单独 collector，文件多可以接受。
-
-决策：每个品牌 + 渠道使用独立 collector，实现统一接口并输出 `PriceRecord`。例如 OpenAI 官网和 Azure OpenAI 分别使用 `openai_openai` 与 `openai_azure`，Anthropic 官网和 AWS Bedrock 分别使用 `anthropic_anthropic` 与 `anthropic_aws`。
-
-后果：
-
-- 正面：解析逻辑隔离，测试粒度清楚，渠道差异不会污染同品牌其他 collector。
-- 负面：初始结构比单脚本复杂。
-- 缓解：把重复代码沉淀到 `parsers`、HTTP 工具和分页工具中，但配置入口仍保持品牌 + 渠道级 collector。
-
-## 第一版范围
-
-第一版包含：
-
-- Python CLI 项目骨架。
-- `configs/pricing_sources.yaml` 配置文件。
-- 标准数据模型。
-- 配置读取和校验。
-- Collector 接口和注册表。
-- 至少两个可测试的品牌 + 渠道 collector 示例。
-- Excel 导出器。
-- `vendor_name` 和 `channel_name` 每行完整填充。
-- 分页 API 公共测试样例。
-- 单元测试。
-
-第一版不包含：
-
-- 数据库存储。
-- 查询 API。
-- 管理后台。
-- 自动汇率换算。
-- 完整自动历史价格合并。
-- 所有品牌的一次性全覆盖采集实现。
-
-## 自检结果
-
-- 未保留未决事项或临时占位内容。
-- 架构与用户确认的边界一致：不落库，直接生成 Excel。
-- 已明确品牌、渠道和价格网页由配置文件维护。
-- 已明确 Excel 中 `vendor_name` 和 `channel_name` 不合并、每行完整填充。
-- 已明确分页 API 从第一版开始实现分页。
-- 已说明不落库对 `is_history` 的影响和后续扩展路径。
+状态：已实施。生产依赖中没有浏览器库，源代码和脚本没有 Chrome/Playwright 调用。

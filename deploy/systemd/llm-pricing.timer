@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect official model pricing four times daily
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:15:00
+Persistent=true
+RandomizedDelaySec=5m
+Unit=llm-pricing.service
+
+[Install]
+WantedBy=timers.target

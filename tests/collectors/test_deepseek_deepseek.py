@@ -33,6 +33,7 @@ def test_deepseek_collector_parses_models_and_pricing_table(monkeypatch) -> None
     flash = next(record for record in records if record.model_name == "deepseek-v4-flash")
     pro = next(record for record in records if record.model_name == "deepseek-v4-pro")
     assert flash.input_token_price == 0.14
+    assert flash.model_type == "编码推理"
     assert flash.cache_read_price == 0.0028
     assert flash.output_token_price == 0.28
     assert pro.input_token_price == 0.435
@@ -69,6 +70,7 @@ def test_deepseek_collector_parses_chinese_cny_pricing_table(monkeypatch) -> Non
     flash = next(record for record in records if record.model_name == "deepseek-v4-flash")
     pro = next(record for record in records if record.model_name == "deepseek-v4-pro")
     assert flash.currency == "CNY"
+    assert flash.model_type == "编码推理"
     assert flash.cache_read_price == 0.02
     assert flash.input_token_price == 1.0
     assert flash.output_token_price == 2.0

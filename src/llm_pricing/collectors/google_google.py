@@ -5,8 +5,11 @@ import re
 from bs4 import BeautifulSoup
 from bs4.element import Tag
 
+from llm_pricing.collectors.common import infer_model_type
 from llm_pricing.http import fetch_text
 from llm_pricing.models import PRICE_VALUE_FIELDS, ChannelSource, PriceRecord, RunContext
+
+MODEL_HEADING_PREFIXES = ("Gemini", "Imagen", "Veo", "Lyria", "Gemma")
 
 
 class GoogleGoogleCollector:
@@ -70,7 +73,10 @@ def _paid_column_index(header: list[str]) -> int | None:
 
 def _traffic_type(table: Tag) -> str:
     for heading in table.find_all_previous(["h2", "h3", "h4"], limit=12):
-        text = _clean_text(heading.get_text(" ", strip=True)).lower()
+        raw_text = _clean_text(heading.get_text(" ", strip=True))
+        text = raw_text.lower()
+        if raw_text.startswith(MODEL_HEADING_PREFIXES):
+            break
         if text in {"standard", "标准"}:
             return "standard"
         if text in {"batch", "批量"}:
@@ -83,7 +89,6 @@ def _traffic_type(table: Tag) -> str:
 
 
 def _model_heading(table: Tag) -> str:
-    prefixes = ("Gemini", "Imagen", "Veo", "Lyria", "Gemma")
     ignored = {
         "standard",
         "batch",
@@ -103,7 +108,7 @@ def _model_heading(table: Tag) -> str:
         text = _clean_text(heading.get_text(" ", strip=True))
         if not text or text.lower() in ignored:
             continue
-        if text.startswith(prefixes):
+        if text.startswith(MODEL_HEADING_PREFIXES):
             return text
     return "Google Gemini API"
 
@@ -137,14 +142,15 @@ def _token_records(
     cache_read_prices: list[float] = []
     image_price_rows: list[tuple[str, list[float]]] = []
     for cells in rows:
-        label = _cell(cells, 0).lower()
+        raw_label = _cell(cells, 0)
+        label = raw_label.lower()
         paid_value = _cell(cells, paid_index)
         if label.startswith("input price") or label.startswith("输入价格"):
             input_prices, input_audio_prices = _input_prices(paid_value)
         elif label.startswith("output price") or label.startswith("输出价格"):
             if "per image" in paid_value.lower():
                 output_prices = _token_output_prices(paid_value)
-                image_price_rows.append((label, _image_prices_from_token_output(paid_value)))
+                image_price_rows.append((raw_label, _image_prices_from_token_output(paid_value)))
             else:
                 output_prices = _contextual_prices(paid_value)
         elif label.startswith("上下文缓存价格") or label.startswith("context cache"):
@@ -162,7 +168,7 @@ def _token_records(
                     source,
                     context,
                     model_name=model_name,
-                    model_type="多模态",
+                    model_type=infer_model_type(model_name),
                     bill_type="按输入输出tokens(百万)",
                     bill_condition=condition,
                     traffic_type=traffic_type,
@@ -228,29 +234,73 @@ def _video_records(
 ) -> list[PriceRecord]:
     records: list[PriceRecord] = []
     for cells in rows:
-        price = _first_price(_cell(cells, paid_index))
-        if price is None:
+        price_variants = _video_price_variants(_cell(cells, paid_index))
+        if not price_variants:
             continue
-        row_model_name = _cell(cells, 0) or model_name
-        records.append(
-            _record(
-                source,
-                context,
-                model_name=row_model_name,
-                model_type="视频",
-                bill_type="按视频生成时长(秒)",
-                bill_condition="default",
-                traffic_type=traffic_type,
-                video_duration_price=price,
+        row_label = _cell(cells, 0)
+        if row_label.strip().lower() in {"视频价格", "video price", "price"}:
+            row_model_name = model_name
+            bill_condition = _condition_from_label(row_label)
+        else:
+            row_model_name, bill_condition = _video_model_and_condition(
+                row_label or model_name
             )
-        )
+        for price, size in price_variants:
+            display_name = f"{row_model_name} {size}" if size else row_model_name
+            records.append(
+                _record(
+                    source,
+                    context,
+                    model_name=display_name,
+                    model_type="视频",
+                    bill_type="按视频生成时长(秒)",
+                    bill_condition=bill_condition,
+                    traffic_type=traffic_type,
+                    video_duration_price=price,
+                )
+            )
     return records
+
+
+def _video_model_and_condition(value: str) -> tuple[str, str]:
+    match = re.match(
+        r"^(?P<model>Veo\s+[0-9.]+(?:\s+(?:Fast|Standard|Lite))?)\s+"
+        r"(?P<condition>视频.*|video.*)$",
+        value,
+        flags=re.I,
+    )
+    if match is None:
+        return value, "default"
+    return match.group("model"), _condition_from_label(match.group("condition"))
+
+
+def _video_price_variants(value: str) -> list[tuple[float, str]]:
+    variants: list[tuple[float, str]] = []
+    for match in re.finditer(
+        r"\$?\s*(?P<price>\d+(?:\.\d+)?)\s*(?:美元)?\s*"
+        r"[（(](?P<sizes>[^）)]+)[）)]",
+        value,
+        flags=re.I,
+    ):
+        sizes = [
+            size.replace(" ", "")
+            for size in re.findall(
+                r"\d+(?:\.\d+)?\s*(?:p|k)",
+                match.group("sizes"),
+                flags=re.I,
+            )
+        ]
+        variants.extend((float(match.group("price")), size) for size in sizes)
+    if variants:
+        return variants
+    price = _first_price(value)
+    return [(price, "")] if price is not None else []
 
 
 def _conditions(count: int) -> list[str]:
     if count <= 1:
         return ["default"]
-    return ["prompts<=200k", "prompts>200k"][:count]
+    return ["输入tokens<=200k", "输入tokens>200k"][:count]
 
 
 def _price_at(prices: list[float], index: int) -> float | None:
@@ -320,7 +370,7 @@ def _image_output_condition(label: str, index: int, count: int) -> str:
 
 
 def _condition_from_label(label: str) -> str:
-    normalized = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
+    normalized = _clean_text(label)
     return normalized or "default"
 
 

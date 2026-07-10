@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 from bs4.element import Tag
 
-from llm_pricing.browser import render_html
 from llm_pricing.collectors.common import (
     clean_text,
     image_record,
@@ -24,8 +25,7 @@ class GLMGLMCollector:
         html = fetch_text(source.website_url, context.timeout_seconds)
         records = _parse_html(html, source, context)
         if not records:
-            rendered_html = render_html(source.website_url, context.timeout_seconds)
-            records = _parse_html(rendered_html, source, context)
+            records = _parse_js_pricing_bundle(html, source, context)
         return [record for record in records if _has_price(record)]
 
 
@@ -84,6 +84,7 @@ def _token_price_record(
         model_type=model_type,
         input_token_price=parse_price(_cell(row, 1)),
         cache_read_price=parse_price(_cell(row, 2)),
+        cache_creation_price=_price_or_free(_cell(row, 3)),
         output_token_price=parse_price(_cell(row, 4)),
     )
 
@@ -103,6 +104,9 @@ def _chinese_token_price_record(
         model_type=model_type,
         input_token_price=parse_price(_cell(row, _index(header, "输入单价"))),
         cache_read_price=parse_price(_cell(row, _index(header, "缓存读取"))),
+        cache_creation_price=_price_or_free(
+            _cell(row, _index(header, "缓存存储"))
+        ),
         output_token_price=parse_price(_cell(row, _index(header, "输出单价"))),
     )
 
@@ -219,6 +223,95 @@ def _parse_visible_text(
     ]
 
 
+def _parse_js_pricing_bundle(
+    html: str,
+    source: ChannelSource,
+    context: RunContext,
+) -> list[PriceRecord]:
+    records: list[PriceRecord] = []
+    for bundle_url in _pricing_bundle_urls(html, source.website_url):
+        bundle = fetch_text(bundle_url, context.timeout_seconds)
+        records.extend(_parse_js_bundle_text(bundle, source, context))
+        if records:
+            break
+    return _dedupe(records)
+
+
+def _pricing_bundle_urls(html: str, base_url: str) -> list[str]:
+    soup = BeautifulSoup(html, "html.parser")
+    urls: list[str] = []
+    for script in soup.find_all("script"):
+        if not isinstance(script, Tag):
+            continue
+        src = script.get("src")
+        if not isinstance(src, str) or not src.endswith(".js"):
+            continue
+        absolute_url = urljoin(base_url, src)
+        if "app" in src or "pricing" in src or "chunk" in src:
+            urls.append(absolute_url)
+    return urls
+
+
+def _parse_js_bundle_text(
+    html: str,
+    source: ChannelSource,
+    context: RunContext,
+) -> list[PriceRecord]:
+    records: list[PriceRecord] = []
+    current_model = ""
+    for body in _js_pricing_object_bodies(html):
+        model_name = _js_string_field(body, "name") or current_model
+        if not model_name.startswith("GLM-"):
+            continue
+        current_model = model_name
+        condition = " ".join(_js_array_values(body, "upDownText")) or "default"
+        input_price = parse_price(" ".join(_js_array_values(body, "inPrice")))
+        output_price = parse_price(" ".join(_js_array_values(body, "outPrice")))
+        cache_read_price = parse_price(" ".join(_js_array_values(body, "hit")))
+        cache_creation_price = _price_or_free(_js_string_field(body, "storage"))
+        if input_price is None and output_price is None and cache_read_price is None:
+            continue
+        records.append(
+            token_record(
+                source,
+                context,
+                model_name=model_name,
+                model_type="多模态" if "V" in model_name else "生文",
+                bill_condition=_visible_condition(condition),
+                input_token_price=input_price,
+                output_token_price=output_price,
+                cache_read_price=cache_read_price,
+                cache_creation_price=cache_creation_price,
+            )
+        )
+    return records
+
+
+def _js_pricing_object_bodies(value: str) -> list[str]:
+    pattern = re.compile(
+        r"\{(?P<body>[^{}]*?"
+        r"upDownText:\[[^\]]*\][^{}]*?"
+        r"inPrice:\[[^\]]*\][^{}]*?"
+        r"outPrice:\[[^\]]*\][^{}]*?"
+        r"hit:\[[^\]]*\][^{}]*?)\}"
+    )
+    return [match.group("body") for match in pattern.finditer(value)]
+
+
+def _js_string_field(value: str, field_name: str) -> str:
+    match = re.search(rf"{field_name}:\"(?P<value>[^\"]*)\"", value)
+    return match.group("value") if match is not None else ""
+
+
+def _js_array_values(value: str, field_name: str) -> list[str]:
+    match = re.search(rf"{field_name}:\[(?P<value>[^\]]*)\]", value)
+    return _quoted_values(match.group("value")) if match is not None else []
+
+
+def _quoted_values(value: str) -> list[str]:
+    return re.findall(r"\"([^\"]*)\"", value)
+
+
 def _visible_token_records(
     text: str,
     source: ChannelSource,
@@ -244,6 +337,7 @@ def _visible_token_records(
                 input_token_price=float(match.group("input")),
                 output_token_price=float(match.group("output")),
                 cache_read_price=float(match.group("cache")),
+                cache_creation_price=0.0,
             )
         )
     return _dedupe(records)
@@ -325,9 +419,40 @@ def _visible_audio_records(
 
 
 def _visible_condition(value: str) -> str:
-    if value in {"1M", "200K"}:
-        return f"输入tokens<={value.lower()}"
-    return value.replace("输入长度", "输入tokens").replace("输出长度", "输出tokens")
+    quantity = re.fullmatch(r"(?P<value>\d+(?:\.\d+)?)(?P<unit>[MK])", value, re.I)
+    if quantity is not None:
+        multiplier = 1_000_000 if quantity.group("unit").upper() == "M" else 1_000
+        return f"输入tokens<={_scaled_token_count(quantity.group('value'), multiplier)}"
+
+    range_pattern = re.compile(
+        r"(?P<label>输入长度|输出长度)\s*"
+        r"\[(?P<lower>\d+(?:\.\d+)?)\s*"
+        r"(?:,\s*(?P<upper>\d+(?:\.\d+)?)|\+)\s*\)"
+    )
+
+    def replace_range(match: re.Match[str]) -> str:
+        label = "输入tokens" if match.group("label") == "输入长度" else "输出tokens"
+        lower = _scaled_token_count(match.group("lower"), 1_000)
+        upper_value = match.group("upper")
+        if upper_value is None:
+            return f"{label}>={lower}"
+        upper = _scaled_token_count(upper_value, 1_000)
+        return f"{label}>={lower}且<{upper}"
+
+    return range_pattern.sub(replace_range, value)
+
+
+def _scaled_token_count(value: str, multiplier: int) -> str:
+    result = Decimal(value) * multiplier
+    if result == result.to_integral_value():
+        return str(int(result))
+    return format(result.normalize(), "f")
+
+
+def _price_or_free(value: str) -> float | None:
+    if "免费" in value or "free" in value.lower():
+        return 0.0
+    return parse_price(value)
 
 
 def _between(text: str, start_marker: str, end_marker: str) -> str:

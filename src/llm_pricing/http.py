@@ -1,23 +1,81 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import httpx
 
 Page = TypeVar("Page")
 Item = TypeVar("Item")
 
+RETRY_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
+MAX_ATTEMPTS = 3
+
 
 def fetch_text(url: str, timeout_seconds: float = 30.0) -> str:
-    response = httpx.get(
+    response = _request_with_retries(
+        httpx.get,
         url,
-        timeout=timeout_seconds,
-        headers={"User-Agent": "LLMPricing/0.1"},
-        follow_redirects=True,
+        timeout_seconds,
+        headers=_headers(),
     )
     response.raise_for_status()
     return response.text
+
+
+def post_json(
+    url: str,
+    payload: dict[str, object],
+    timeout_seconds: float = 30.0,
+) -> dict[str, Any]:
+    response = _request_with_retries(
+        httpx.post,
+        url,
+        timeout_seconds,
+        headers=_headers(),
+        json=payload,
+    )
+    response.raise_for_status()
+    data = response.json()
+    return data if isinstance(data, dict) else {}
+
+
+def _headers() -> dict[str, str]:
+    return {"User-Agent": "LLMPricing/0.1"}
+
+
+def _request_with_retries(
+    request_func: Callable[..., httpx.Response],
+    url: str,
+    timeout_seconds: float,
+    **kwargs: object,
+) -> httpx.Response:
+    last_error: Exception | None = None
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            response = request_func(
+                url,
+                timeout=timeout_seconds,
+                follow_redirects=True,
+                **kwargs,
+            )
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            last_error = exc
+            if attempt == MAX_ATTEMPTS - 1:
+                raise
+            _sleep_before_retry(attempt)
+            continue
+        if response.status_code not in RETRY_STATUS_CODES or attempt == MAX_ATTEMPTS - 1:
+            return response
+        _sleep_before_retry(attempt)
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("request retry loop exited unexpectedly")
+
+
+def _sleep_before_retry(attempt: int) -> None:
+    time.sleep(0.5 * (2**attempt))
 
 
 def collect_paginated(

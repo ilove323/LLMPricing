@@ -56,6 +56,8 @@ brands:
     channels:
       - channel_name: minimax
         website_url: https://platform.minimaxi.com/docs/guides/pricing-paygo
+        price_urls:
+          - https://platform.minimaxi.com/subscribe/token-plan?tab=api-enterprise
         collector: minimax_minimax
         currency: CNY
         enabled: true
@@ -74,6 +76,12 @@ brands:
     channels:
       - channel_name: kimi
         website_url: https://platform.kimi.com/docs/pricing/chat
+        price_urls:
+          - https://platform.kimi.com/docs/pricing/chat-k27-code
+          - https://platform.kimi.com/docs/pricing/chat-k26
+          - https://platform.kimi.com/docs/pricing/chat-k25
+          - https://platform.kimi.com/docs/pricing/chat-v1
+          - https://platform.kimi.com/docs/pricing/batch
         collector: kimi_kimi
         currency: CNY
         enabled: true
@@ -92,7 +100,7 @@ brands:
         currency: USD
         enabled: true
 
-  - vendor_name: Volcengine
+  - vendor_name: volcengine
     default_currency: CNY
     channels:
       - channel_name: volcengine
@@ -133,6 +141,17 @@ brands:
     channels:
       - channel_name: midjourney
         website_url: https://docs.midjourney.com/hc/en-us/articles/27870484040333-Comparing-Midjourney-Plans
+        price_urls:
+          - https://docs.midjourney.com/api/v2/help_center/en-us/articles/27870484040333.json
         collector: midjourney_midjourney
+        currency: USD
+        enabled: true
+
+  - vendor_name: Meta
+    default_currency: USD
+    channels:
+      - channel_name: aws
+        website_url: https://aws.amazon.com/bedrock/pricing/
+        collector: meta_awsbedrock
         currency: USD
         enabled: true

@@ -3,6 +3,7 @@ from __future__ import annotations
 from bs4 import BeautifulSoup
 from bs4.element import Tag
 
+from llm_pricing.collectors.common import clean_text, infer_model_type
 from llm_pricing.http import fetch_text
 from llm_pricing.models import PRICE_VALUE_FIELDS, ChannelSource, PriceRecord, RunContext
 from llm_pricing.parsers import parse_optional_price, parse_price_per_million
@@ -43,7 +44,9 @@ def _parse_table(
         if not cells:
             continue
         if _is_context_token_table(header, cells):
-            records.extend(_context_records(cells, source, context, traffic_type))
+            records.extend(
+                _context_records(cells, header, source, context, traffic_type)
+            )
         elif _is_model_size_video_table(header, cells):
             model, record = _video_record(
                 cells,
@@ -83,6 +86,10 @@ def _parse_table(
                 records.append(record)
         elif _is_use_case_token_table(header, cells):
             record = _use_case_token_record(cells, source, context, traffic_type)
+            if record is not None:
+                records.append(record)
+        elif _is_rich_token_table(header, cells):
+            record = _rich_token_record(header, cells, source, context, traffic_type)
             if record is not None:
                 records.append(record)
         elif _is_simple_token_table(header, cells):
@@ -136,6 +143,16 @@ def _is_simple_token_table(header: list[str], cells: list[str]) -> bool:
     return header[:3] == ["model", "input", "output"] and len(cells) >= 3
 
 
+def _is_rich_token_table(header: list[str], cells: list[str]) -> bool:
+    return (
+        len(header) >= 4
+        and header[0] == "model"
+        and header.count("input") == 1
+        and "output" in header
+        and len(cells) >= len(header)
+    )
+
+
 def _is_category_token_table(header: list[str], cells: list[str]) -> bool:
     expected = ["category", "model", "input", "cached input", "output"]
     return header[:5] == expected and len(cells) >= 4
@@ -168,33 +185,78 @@ def _is_use_case_token_table(header: list[str], cells: list[str]) -> bool:
 
 def _context_records(
     cells: list[str],
+    header: list[str],
     source: ChannelSource,
     context: RunContext,
     traffic_type: str,
 ) -> list[PriceRecord]:
     model_name = cells[0]
+    group_width = (len(header) - 1) // 2
     return [
-        _token_record(
+        _token_record_from_header_group(
             source,
             context,
-            model_name=model_name,
-            traffic_type=traffic_type,
-            bill_condition="短上下文",
-            input_token_price=parse_optional_price(cells[1]),
-            cache_read_price=parse_optional_price(cells[2]),
-            output_token_price=parse_optional_price(cells[3]),
-        ),
-        _token_record(
-            source,
-            context,
-            model_name=model_name,
-            traffic_type=traffic_type,
-            bill_condition="长上下文",
-            input_token_price=parse_optional_price(cells[4]),
-            cache_read_price=parse_optional_price(cells[5]),
-            output_token_price=parse_optional_price(cells[6]),
-        ),
+            model_name,
+            traffic_type,
+            condition,
+            header,
+            cells,
+            start,
+            start + group_width,
+        )
+        for condition, start in (
+            ("短上下文", 1),
+            ("长上下文", 1 + group_width),
+        )
     ]
+
+
+def _rich_token_record(
+    header: list[str],
+    cells: list[str],
+    source: ChannelSource,
+    context: RunContext,
+    traffic_type: str,
+) -> PriceRecord:
+    return _token_record_from_header_group(
+        source,
+        context,
+        cells[0],
+        traffic_type,
+        "default",
+        header,
+        cells,
+        1,
+        len(header),
+    )
+
+
+def _token_record_from_header_group(
+    source: ChannelSource,
+    context: RunContext,
+    model_name: str,
+    traffic_type: str,
+    condition: str,
+    header: list[str],
+    cells: list[str],
+    start: int,
+    end: int,
+) -> PriceRecord:
+    values = {
+        header[index]: parse_optional_price(cells[index])
+        for index in range(start, min(end, len(header), len(cells)))
+    }
+    return _token_record(
+        source,
+        context,
+        model_name=model_name,
+        traffic_type=traffic_type,
+        bill_condition=condition,
+        input_token_price=values.get("input"),
+        cache_read_price=values.get("cached input"),
+        cache_creation_price=values.get("cache writes"),
+        output_token_price=values.get("output"),
+    )
 
 
 def _simple_token_record(
@@ -233,7 +295,7 @@ def _category_token_record(
         context,
         model_name=model_name,
         traffic_type=traffic_type,
-        bill_condition=group.lower().replace(" ", "_") if group else "default",
+        bill_condition=_human_condition(group),
         input_token_price=parse_optional_price(input_price),
         cache_read_price=parse_optional_price(cached_price),
         output_token_price=parse_optional_price(output_price),
@@ -254,23 +316,26 @@ def _modality_token_record(
         modality, input_price, cached_price, output_price = cells[:4]
     else:
         return current_model, None
-    display_name = f"{model_name} {modality}"
     if modality.lower() == "audio" and "/ minute" in output_price.lower():
         return model_name, _audio_duration_record(
             source,
             context,
-            model_name=display_name,
+            model_name=model_name,
             traffic_type=traffic_type,
+            bill_condition=_human_condition(modality),
             audio_duration_price=parse_price_per_million(output_price),
         )
+    input_price_value = parse_optional_price(input_price)
+    is_audio = modality.lower() == "audio"
     return model_name, _token_record(
         source,
         context,
-        model_name=display_name,
-        model_type=_model_type_for_modality(modality),
+        model_name=model_name,
+        model_type=_model_type_for_model(model_name, modality),
         traffic_type=traffic_type,
-        bill_condition=modality.lower().replace(" ", "_"),
-        input_token_price=parse_optional_price(input_price),
+        bill_condition=_human_condition(modality),
+        input_token_price=None if is_audio else input_price_value,
+        input_audio_price=input_price_value if is_audio else None,
         cache_read_price=parse_optional_price(cached_price),
         output_token_price=parse_optional_price(output_price),
     )
@@ -281,6 +346,7 @@ def _audio_duration_record(
     context: RunContext,
     model_name: str,
     traffic_type: str,
+    bill_condition: str,
     audio_duration_price: float,
 ) -> PriceRecord:
     return PriceRecord(
@@ -289,7 +355,7 @@ def _audio_duration_record(
         model_name=model_name,
         model_type="音频",
         bill_type="按音频生成时长(分钟)",
-        bill_condition="default",
+        bill_condition=bill_condition or "default",
         traffic_type=traffic_type,
         audio_duration_price=audio_duration_price,
         currency=source.default_currency,
@@ -312,7 +378,7 @@ def _training_token_record(
         model_name=cells[0],
         model_type="微调",
         traffic_type=traffic_type,
-        bill_condition="fine_tuning_inference",
+        bill_condition="微调模型推理",
         input_token_price=parse_optional_price(cells[2]),
         cache_read_price=parse_optional_price(cells[3]),
         output_token_price=parse_optional_price(cells[4]),
@@ -331,10 +397,25 @@ def _use_case_token_record(
         model_name=cells[0],
         model_type="音频",
         traffic_type=traffic_type,
-        bill_condition=cells[1].lower().replace(" ", "_"),
+        bill_condition=_human_condition(cells[1]),
         input_token_price=parse_optional_price(cells[2]),
         output_token_price=parse_optional_price(cells[3]),
     )
+
+
+def _human_condition(value: str | None) -> str:
+    normalized = clean_text(value or "").lower()
+    labels = {
+        "text": "模态: 文本",
+        "audio": "模态: 音频",
+        "image": "模态: 图片",
+        "chatgpt": "用途: ChatGPT",
+        "computer use": "用途: 计算机操作",
+        "deep research": "用途: 深度研究",
+        "codex": "用途: 编码",
+        "transcription": "用途: 语音转写",
+    }
+    return labels.get(normalized, value or "default")
 
 
 def _video_record(
@@ -377,19 +458,23 @@ def _token_record(
     input_token_price: float | None = None,
     output_token_price: float | None = None,
     cache_read_price: float | None = None,
+    cache_creation_price: float | None = None,
+    input_audio_price: float | None = None,
     model_type: str = "多模态",
 ) -> PriceRecord:
     return PriceRecord(
         vendor_name=source.vendor_name,
         channel_name=source.channel_name,
         model_name=model_name,
-        model_type=model_type,
+        model_type=infer_model_type(model_name, model_type),
         bill_type="按输入输出tokens(百万)",
         bill_condition=bill_condition,
         traffic_type=traffic_type,
         input_token_price=input_token_price,
         output_token_price=output_token_price,
         cache_read_price=cache_read_price,
+        cache_creation_price=cache_creation_price,
+        input_audio_price=input_audio_price,
         currency=source.default_currency,
         website_url=source.website_url,
         effective_date=context.update_time.strftime("%Y-%m-%d"),
@@ -405,6 +490,17 @@ def _model_type_for_modality(modality: str) -> str:
     if "image" in lower:
         return "生图"
     return "多模态"
+
+
+def _model_type_for_model(model_name: str, modality: str) -> str:
+    normalized = model_name.lower()
+    if normalized.startswith("gpt-image"):
+        return "生图"
+    if any(marker in normalized for marker in ("transcribe", "tts", "whisper", "translate")):
+        return "音频"
+    if "realtime" in normalized:
+        return "多模态"
+    return _model_type_for_modality(modality)
 
 
 def _has_price(record: PriceRecord) -> bool:

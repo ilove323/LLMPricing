@@ -47,6 +47,10 @@ def collect(
         int,
         typer.Option(help="Concurrent channel collectors."),
     ] = 10,
+    allow_partial: Annotated[
+        bool,
+        typer.Option(help="Export partial results even when some channels fail."),
+    ] = False,
     previous_excel: Annotated[
         Path | None,
         typer.Option(help="Previous Excel snapshot for history comparison."),
@@ -77,6 +81,11 @@ def collect(
         fail_fast=fail_fast,
     )
 
+    if failures and not allow_partial:
+        for failure in failures:
+            typer.echo(f"failed: {failure}", err=True)
+        raise typer.Exit(code=1)
+
     previous_records = load_excel_records(previous_excel) if previous_excel is not None else []
     records_with_history = merge_history_records(records, previous_records)
     validated = validate_records(records_with_history)
@@ -102,6 +111,8 @@ def _collect_sources(
     records: list[PriceRecord] = []
     failures: list[str] = []
     with ThreadPoolExecutor(max_workers=workers) as executor:
+        for source in sources:
+            typer.echo(f"collecting: {_source_label(source)}")
         future_by_source: dict[Future[list[PriceRecord]], ChannelSource] = {
             executor.submit(_collect_one_source, source, registry, context): source
             for source in sources
@@ -109,9 +120,12 @@ def _collect_sources(
         for future in as_completed(future_by_source):
             source = future_by_source[future]
             try:
-                records.extend(future.result())
+                source_records = future.result()
+                records.extend(source_records)
+                typer.echo(f"collected: {_source_label(source)} {len(source_records)} records")
             except Exception as exc:
                 message = _failure_message(source, exc)
+                typer.echo(f"failed: {message}", err=True)
                 if fail_fast:
                     for pending in future_by_source:
                         pending.cancel()
@@ -130,9 +144,13 @@ def _collect_sources_serially(
     failures: list[str] = []
     for source in sources:
         try:
-            records.extend(_collect_one_source(source, registry, context))
+            typer.echo(f"collecting: {_source_label(source)}")
+            source_records = _collect_one_source(source, registry, context)
+            records.extend(source_records)
+            typer.echo(f"collected: {_source_label(source)} {len(source_records)} records")
         except Exception as exc:
             message = _failure_message(source, exc)
+            typer.echo(f"failed: {message}", err=True)
             if fail_fast:
                 raise typer.BadParameter(message) from exc
             failures.append(message)
@@ -145,8 +163,15 @@ def _collect_one_source(
     context: RunContext,
 ) -> list[PriceRecord]:
     collector = registry.get(source.collector)
-    return collector.collect(source, context)
+    records = collector.collect(source, context)
+    if not records:
+        raise RuntimeError("collector returned no pricing records")
+    return records
 
 
 def _failure_message(source: ChannelSource, exc: Exception) -> str:
     return f"{source.vendor_name}/{source.channel_name}: {exc}"
+
+
+def _source_label(source: ChannelSource) -> str:
+    return f"{source.vendor_name}/{source.channel_name}"
