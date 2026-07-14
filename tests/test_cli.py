@@ -313,6 +313,68 @@ brands:
     assert not output_path.exists()
 
 
+def test_collect_command_retries_one_transient_empty_source(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "pricing_sources.yaml"
+    config_path.write_text(
+        """
+brands:
+  - vendor_name: OpenAI
+    default_currency: USD
+    channels:
+      - channel_name: openai
+        website_url: https://platform.openai.com/docs/pricing
+        collector: openai_openai
+        enabled: true
+""",
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "pricing.xlsx"
+    attempts = 0
+
+    def collect_empty_then_success(
+        self: object,
+        source: ChannelSource,
+        context: RunContext,
+    ) -> list[PriceRecord]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return []
+        return [
+            PriceRecord(
+                vendor_name=source.vendor_name,
+                channel_name=source.channel_name,
+                model_name="gpt-4.1",
+                model_type="多模态",
+                bill_type="按输入输出tokens(百万)",
+                input_token_price=1.0,
+                output_token_price=2.0,
+                currency=source.default_currency,
+                website_url=source.website_url,
+                effective_date=context.update_time.date().isoformat(),
+                update_time=context.update_time.strftime("%Y-%m-%d %H:%M:%S"),
+                is_history=0,
+            )
+        ]
+
+    monkeypatch.setattr(
+        "llm_pricing.collectors.openai_openai.OpenAIOpenAICollector.collect",
+        collect_empty_then_success,
+    )
+
+    result = CliRunner().invoke(
+        app,
+        ["collect", "--config", str(config_path), "--output", str(output_path)],
+    )
+
+    assert result.exit_code == 0
+    assert attempts == 2
+    assert output_path.exists()
+
+
 def test_collect_command_can_export_partial_results_when_explicitly_allowed(
     monkeypatch,
     tmp_path: Path,

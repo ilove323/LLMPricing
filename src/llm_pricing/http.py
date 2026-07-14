@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import random
 import time
 from collections.abc import Callable
+from threading import BoundedSemaphore
 from typing import Any, TypeVar
 
 import httpx
@@ -10,7 +12,9 @@ Page = TypeVar("Page")
 Item = TypeVar("Item")
 
 RETRY_STATUS_CODES = {408, 425, 429, 500, 502, 503, 504}
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 5
+MAX_CONCURRENT_REQUESTS = 6
+_REQUEST_SEMAPHORE = BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
 
 
 def fetch_text(url: str, timeout_seconds: float = 30.0) -> str:
@@ -54,13 +58,20 @@ def _request_with_retries(
     last_error: Exception | None = None
     for attempt in range(MAX_ATTEMPTS):
         try:
-            response = request_func(
-                url,
-                timeout=timeout_seconds,
-                follow_redirects=True,
-                **kwargs,
-            )
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            with _REQUEST_SEMAPHORE:
+                response = request_func(
+                    url,
+                    timeout=timeout_seconds,
+                    follow_redirects=True,
+                    **kwargs,
+                )
+        except httpx.TimeoutException as exc:
+            last_error = exc
+            if attempt >= 1 or attempt == MAX_ATTEMPTS - 1:
+                raise
+            _sleep_before_retry(attempt)
+            continue
+        except httpx.NetworkError as exc:
             last_error = exc
             if attempt == MAX_ATTEMPTS - 1:
                 raise
@@ -75,7 +86,8 @@ def _request_with_retries(
 
 
 def _sleep_before_retry(attempt: int) -> None:
-    time.sleep(0.5 * (2**attempt))
+    base_delay = 0.5 * (2**attempt)
+    time.sleep(base_delay + random.uniform(0, base_delay * 0.25))
 
 
 def collect_paginated(

@@ -37,7 +37,7 @@ def _fetch_optional(url: str, context: RunContext) -> str:
 
 def _fetch_api_optional(url: str, context: RunContext) -> str:
     try:
-        return fetch_text(url, min(context.timeout_seconds, 4.0))
+        return fetch_text(url, min(context.timeout_seconds, 10.0))
     except Exception:
         return _curl_fetch_optional(url, min(context.timeout_seconds, 20.0))
 

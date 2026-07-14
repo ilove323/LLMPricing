@@ -143,6 +143,7 @@ brands:
         website_url: https://docs.midjourney.com/hc/en-us/articles/27870484040333-Comparing-Midjourney-Plans
         price_urls:
           - https://docs.midjourney.com/api/v2/help_center/en-us/articles/27870484040333.json
+          - https://midjourney.zendesk.com/api/v2/help_center/en-us/articles/27870484040333.json
         collector: midjourney_midjourney
         currency: USD
         enabled: true

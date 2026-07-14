@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from llm_pricing.models import ChannelSource, PriceRecord, RunContext
 from llm_pricing.validate import validate_records
 
 app = typer.Typer(help="Collect official LLM pricing and export Excel snapshots.")
+EMPTY_RESULT_MAX_ATTEMPTS = 2
 
 
 @app.callback()
@@ -163,10 +165,13 @@ def _collect_one_source(
     context: RunContext,
 ) -> list[PriceRecord]:
     collector = registry.get(source.collector)
-    records = collector.collect(source, context)
-    if not records:
-        raise RuntimeError("collector returned no pricing records")
-    return records
+    for attempt in range(EMPTY_RESULT_MAX_ATTEMPTS):
+        records = collector.collect(source, context)
+        if records:
+            return records
+        if attempt < EMPTY_RESULT_MAX_ATTEMPTS - 1:
+            time.sleep(0.5)
+    raise RuntimeError("collector returned no pricing records")
 
 
 def _failure_message(source: ChannelSource, exc: Exception) -> str:

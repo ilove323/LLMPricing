@@ -1,6 +1,6 @@
 # 大模型官方价格采集需求符合性审计
 
-审计日期：2026-07-10。
+审计日期：2026-07-14。
 
 审计依据：
 
@@ -26,7 +26,7 @@ POC 中有两项不能由一次价格采集诚实计算：`运维修复时长` �
 ```bash
 .venv/bin/llm-pricing collect \
   --config configs/pricing_sources.yaml \
-  --output /tmp/llm_pricing-final.xlsx \
+  --output /tmp/llm_pricing-final-july14.xlsx \
   --workers 10
 ```
 
@@ -36,13 +36,13 @@ POC 中有两项不能由一次价格采集诚实计算：`运维修复时长` �
 | --- | ---: |
 | 配置的品牌/渠道组合 | 19 |
 | 成功品牌/渠道组合 | 19 |
-| 价格记录 | 1137 |
-| 去重模型名 | 355 |
+| 价格记录 | 1142 |
+| 去重模型名 | 358 |
 | 厂商 | 13 |
 | 去重渠道名 | 15 |
-| USD 记录 | 826 |
+| USD 记录 | 831 |
 | CNY 记录 | 311 |
-| `standard` | 836 |
+| `standard` | 841 |
 | `batch` | 186 |
 | `priority` | 62 |
 | `flex` | 53 |
@@ -53,7 +53,7 @@ POC 中有两项不能由一次价格采集诚实计算：`运维修复时长` �
 替换，SHA-256 为：
 
 ```text
-9fdc1efcdf1daf828bf3685da0dd9599a2762ee6a2a6fd91636f993351a13840
+4195cf8bc720dcfb8895fe31a88ca261dc0df9de683ca1fbc452b03f39f8c98f
 ```
 
 ## 3. 需求逐项核验
@@ -145,8 +145,8 @@ mureka系列、o系列、sora系列、veo系列
 | Meta | `aws` | `https://aws.amazon.com/bedrock/pricing/` |
 
 补充页：MiniMax Token Plan、Kimi 各模型和 Batch 定价页、Midjourney 官方 Help Center JSON
-均在 `price_urls` 中配置。最终 1137 行的 `website_url` 全部属于对应品牌/渠道配置的 URL 集合，
-没有跨渠道复用价格页。
+及其官方 Zendesk API 备用域名均在 `price_urls` 中配置。最终 1142 行的 `website_url` 全部属于
+对应品牌/渠道配置的 URL 集合，没有跨渠道复用价格页。
 
 ## 6. 重点数据回归
 
@@ -190,10 +190,10 @@ mureka系列、o系列、sora系列、veo系列
 本次新鲜验证结果：
 
 ```text
-pytest: 141 passed
+pytest: 146 passed
 ruff: All checks passed
 bash -n: passed
-真实全量采集: 19/19 渠道成功，1137 records
+真实全量采集: 19/19 渠道成功，1142 records
 记录/来源/家族/Excel 结构审计: passed
 最终 POC 与核心字段页可视检查: passed
 ```
